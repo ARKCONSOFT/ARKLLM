@@ -25,6 +25,7 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
     private var recognizer:SpeechRecognizer?=null
     private var speaker:TextToSpeech?=null
     private var settings:AlertDialog?=null
+    private val voices=SpeechSettings(host) {readOnce(it)}
     private var waiting=false
     private fun current(id:Int)=generation==id && active && !host.isFinishing && !host.isDestroyed
     private fun sayStatus(text:String) { phase=text;update() }
@@ -38,7 +39,8 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
                 dialog.dismiss()
                 update()
                 if(start) begin()
-            }.setNeutralButton("Test speaker") {_,_->
+            }.setPositiveButton("Voices") {_,_->voices.show()}
+            .setNeutralButton("Test speaker") {_,_->
                 readOnce(if(ml) "നമസ്കാരം. ശബ്ദ പരിശോധന വിജയിച്ചു." else "Hello. This is a speaker test.")
             }.setNegativeButton("Cancel",null).show()
     }
@@ -87,6 +89,12 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
             speechError("Media volume is zero.");return
         }
         val tag=speechTag(answer,locale)
+        val selected=prefs.getString("engine."+tag,"").orEmpty()
+        val requested=prefs.getString("voice."+tag,"").orEmpty()
+        val engines=installedSpeechEngines(host)
+        val order=speechEngineOrder(selected,engines.keys.toList(),null)
+        if(order.isEmpty()) {speechError("Selected engine is missing. Choose another in EN / ML → Voices.");return}
+        val chosen=engine ?: order.first()
         val target=Locale.forLanguageTag(tag)
         val name=if(tag=="ml-IN") "Malayalam" else "English"
         sayStatus("Preparing $name voice…")
@@ -100,15 +108,17 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
                         check(result==TextToSpeech.SUCCESS)
                         t.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                        fun offline(v:android.speech.tts.Voice?)=v!=null && v.locale.language==target.language &&
-                            !v.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in v.features.orEmpty()
-                        val loaded=t.setLanguage(target)>=0 && offline(t.voice)
-                        loaded || t.voices.orEmpty().filter {offline(it)}
-                            .sortedByDescending {it.locale.toLanguageTag()==tag}
-                            .any {t.setVoice(it)==TextToSpeech.SUCCESS}
+                        t.setSpeechRate(speechSpeed(prefs.getInt("speed",100)))
+                        val loaded=t.setLanguage(target)>=0 && isOfflineVoice(t.voice,target)
+                        (loaded && (requested.isEmpty() || t.voice?.name==requested)) ||
+                            t.voices.orEmpty().filter {isOfflineVoice(it,target) && (requested.isEmpty() || it.name==requested)}
+                                .sortedByDescending {it.locale.toLanguageTag()==tag}
+                                .any {t.setVoice(it)==TextToSpeech.SUCCESS}
                     }.getOrDefault(false)
                     if(!ok) {
-                        val alternative=if(engine==null) runCatching {t.engines.firstOrNull {it.name!=t.defaultEngine}?.name}.getOrNull() else null
+                        val alternative=if(chosen==null) runCatching {
+                            speechEngineOrder(selected,engines.keys.toList(),t.defaultEngine).getOrNull(1)
+                        }.getOrNull() else null
                         if(alternative!=null) {
                             releaseSpeech()
                             play(++generation,answer,fromMic,once,alternative)
@@ -133,9 +143,9 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
                             }
                         }
                     })
-                    speak(answer,name)
+                    speak(answer,name+(chosen?.let {engines[it]}?.let {" • "+it} ?: ""))
                 }
-            },engine)
+            },chosen)
         } catch(e:Exception) { finish("Could not start speech output.") }
     }
     fun permission(granted:Boolean) {
@@ -218,5 +228,5 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
         val t=speaker;speaker=null
         runCatching {t?.stop();t?.shutdown()}
     }
-    fun leave() {settings?.dismiss();finish()}
+    fun leave() {voices.close();settings?.dismiss();finish()}
 }

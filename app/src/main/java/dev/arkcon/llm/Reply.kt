@@ -67,3 +67,9 @@ fun speechParts(text:String):List<String> {
     }
     return parts
 }
+
+fun speechSpeed(percent:Int)=percent.coerceIn(70,150)/100f
+fun speechEngineOrder(selected:String,installed:List<String>,default:String?):List<String?> {
+    if(selected.isNotEmpty()) return if(selected in installed) listOf(selected) else emptyList()
+    return listOf<String?>(null)+installed.distinct().filter {it!=default}
+}
