@@ -4,14 +4,12 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.widget.Toast
 import java.util.Locale
 
-const val HEAR2READ="org.hear2read.h2rng"
 
 fun installedSpeechEngines(host:Activity):Map<String,String> {
     val pm=host.packageManager
@@ -53,7 +51,7 @@ class SpeechSettings(private val host:Activity,private val sample:(String)->Unit
         }
         val speed=prefs.getInt("speed",100)
         val items=arrayOf(selection("ml-IN"),selection("en-US"),"Speech speed  •  "+speed+"%",
-            "Test Malayalam","Test English",if(HEAR2READ in engines) "Open Hear2Read NG" else "Get Hear2Read NG",
+            "Test Malayalam","Test English",
             "Android voice settings")
         current=AlertDialog.Builder(host).setTitle("Offline voices").setItems(items) { _,i->
             when(i) {
@@ -68,11 +66,6 @@ class SpeechSettings(private val host:Activity,private val sample:(String)->Unit
                 }
                 3->sample("നമസ്കാരം. മലയാളം വ്യക്തമായി കേൾക്കുന്നുണ്ടോ?")
                 4->sample("Hello. Can you hear this English voice clearly?")
-                5->{
-                    val intent=host.packageManager.getLaunchIntentForPackage(HEAR2READ) ?:
-                        Intent(Intent.ACTION_VIEW,Uri.parse("https://play.google.com/store/apps/details?id="+HEAR2READ))
-                    runCatching {host.startActivity(intent)}.onFailure {toast("Open Hear2Read NG from Google Play.")}
-                }
                 else->runCatching {host.startActivity(Intent("com.android.settings.TTS_SETTINGS"))}
                     .onFailure {toast("Search Android settings for Text-to-speech.")}
             }

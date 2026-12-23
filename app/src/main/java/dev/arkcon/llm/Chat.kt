@@ -46,6 +46,7 @@ class Chat:Activity() {
     private var foreground=false
     private var authorized=false
     private lateinit var replyActions:LinearLayout
+    private var lastState:State?=null
     private var previous=listOf<Turn>()
     private var last:TextView?=null
     override fun onCreate(savedInstanceState:Bundle?) {
@@ -56,11 +57,13 @@ class Chat:Activity() {
         window.setDecorFitsSystemWindows(false)
         voice=Voice(this,ark) { render(ark.status.value,ark.turns.value) }
         if(locked) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val wide=resources.configuration.screenWidthDp>=640
         val root=column().apply {
             setBackgroundColor(Color.BLACK)
             setOnApplyWindowInsetsListener { v,i ->
                 val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
-                v.setPadding(b.left+dp(18),b.top+dp(14),b.right+dp(18),b.bottom+dp(12));i
+                val side=maxOf(dp(if(wide) 24 else 12),(v.width-b.left-b.right-dp(900))/2)
+                v.setPadding(b.left+side,b.top+dp(6),b.right+side,b.bottom+dp(8));i
             }
         }
         val header=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
@@ -77,30 +80,31 @@ class Chat:Activity() {
             setOnClickListener {voice.options()}
             contentDescription="Voice language and hands-free settings"
         }
-        header.addView(options,dp(52),dp(48))
+        val controls=if(wide) header else LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
+        controls.addView(options,dp(56),dp(48))
+        controls.addView(Switch(this).apply {
+            text="Speaker";setTextColor(Color.WHITE);textSize=14f
+            switchPadding=dp(8);gravity=Gravity.CENTER_VERTICAL
+            isChecked=voice.readAloud
+            contentDescription="Read replies aloud"
+            setOnCheckedChangeListener { _,enabled -> voice.readAloud=enabled }
+        },LinearLayout.LayoutParams(-2,dp(48)))
+        if(!wide) controls.addView(Space(this),LinearLayout.LayoutParams(0,1,1f))
+        controls.addView(Button(this).apply {
+            text="Tools";isAllCaps=false;setTextColor(Color.WHITE)
+            background=box(Color.rgb(34,34,38))
+            setOnClickListener {pdf.show()}
+            contentDescription="Work tools, memory and PDFs"
+        },LinearLayout.LayoutParams(dp(76),dp(48)).apply {marginStart=dp(12);marginEnd=if(wide) dp(16) else 0})
         header.addView(ImageView(this).apply {
             val id=resources.getIdentifier("ark_wordmark","drawable",packageName)
             setImageResource(id);scaleType=ImageView.ScaleType.FIT_CENTER
             contentDescription="ARK LLM. by arkcon"
         },dp(106),dp(46))
         root.addView(header)
-        val pluginRow=LinearLayout(this).apply {gravity=Gravity.END or Gravity.CENTER_VERTICAL}
-        pluginRow.addView(Switch(this).apply {
-            text="Speaker";setTextColor(Color.WHITE);textSize=15f
-            switchPadding=dp(8);gravity=Gravity.CENTER_VERTICAL
-            isChecked=voice.readAloud
-            contentDescription="Read Gemma replies aloud in the selected voice language"
-            setOnCheckedChangeListener { _,enabled -> voice.readAloud=enabled }
-        },LinearLayout.LayoutParams(0,dp(48),1f).apply {rightMargin=dp(12)})
-        pluginRow.addView(Button(this).apply {
-            text="Plugins";isAllCaps=false;setTextColor(Color.WHITE)
-            setPadding(dp(14),0,dp(14),0);background=box(Color.rgb(34,34,38))
-            setOnClickListener { pdf.show() }
-            contentDescription="Manage built-in plugins"
-        },LinearLayout.LayoutParams(-2,dp(44)))
-        root.addView(pluginRow)
+        if(!wide) root.addView(controls)
         root.addView(View(this).apply { setBackgroundColor(Color.rgb(40,40,44)) },
-            LinearLayout.LayoutParams(-1,dp(1)).apply { topMargin=dp(12) })
+            LinearLayout.LayoutParams(-1,dp(1)).apply { topMargin=dp(6) })
         progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             progressTintList=android.content.res.ColorStateList.valueOf(accent)
         }
@@ -120,7 +124,7 @@ class Chat:Activity() {
         }
         fun replyButton(title:String,block:(Turn)->Unit) {
             replyActions.addView(Button(this).apply {
-                text=title;isAllCaps=false
+                text=title;isAllCaps=false;setTextColor(muted);setBackgroundResource(android.R.drawable.list_selector_background);elevation=0f
                 setOnClickListener {
                     if(!voice.active && ark.status.value.phase=="Ready") ark.turns.value.lastOrNull()?.let(block)
                 }
@@ -150,16 +154,6 @@ class Chat:Activity() {
         }
         bar.addView(mic,LinearLayout.LayoutParams(dp(48),dp(50)).apply {rightMargin=dp(8)})
         field=FrameLayout(this)
-        val brand=label("",12,Color.WHITE).apply {
-            text=android.text.SpannableString("arkcon").apply {
-                setSpan(android.text.style.ForegroundColorSpan(accent),3,4,33)
-            }
-            setTypeface(null,Typeface.BOLD)
-            letterSpacing=.09f
-            setBackgroundColor(Color.BLACK)
-            setPadding(dp(5),0,dp(5),0)
-        }
-        val inset=(brand.lineHeight+1)/2+dp(2)
         input=EditText(this).apply {
             id=12345;isSaveEnabled=!locked
             hint="Message Gemma"
@@ -169,12 +163,12 @@ class Chat:Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(muted)
             setPadding(dp(16),dp(12),dp(12),dp(12))
-            minimumHeight=dp(56)
+            minimumHeight=dp(50)
             fun outline(focus:Boolean) {
                 background=GradientDrawable().apply {
-                    cornerRadius=dp(5).toFloat()
-                    setColor(Color.BLACK)
-                    setStroke(dp(if(focus) 2 else 1),if(focus) accent else muted)
+                    cornerRadius=dp(18).toFloat()
+                    setColor(Color.rgb(24,24,28))
+                    if(focus) setStroke(dp(1),accent)
                 }
             }
             outline(false)
@@ -186,13 +180,10 @@ class Chat:Activity() {
                 } else false
             }
         }
-        field.addView(input,FrameLayout.LayoutParams(-1,-2).apply { topMargin=inset;bottomMargin=inset })
-        field.addView(brand,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START).apply {
-            marginStart=dp(11);topMargin=dp(2)
-        })
+        field.addView(input,FrameLayout.LayoutParams(-1,-2))
         bar.addView(field,LinearLayout.LayoutParams(0,-2,1f).apply { rightMargin=dp(8) })
         action=Button(this).apply {
-            isAllCaps=false;setTextColor(Color.BLACK);background=box(accent)
+            isAllCaps=false;setTextColor(Color.WHITE);background=box(accent)
             setOnClickListener {
                 if(voice.active) { voice.finish();return@setOnClickListener }
                 when(ark.status.value.phase) {
@@ -299,6 +290,16 @@ class Chat:Activity() {
     }
     private fun bottom() { scroll.post { scroll.scrollTo(0,scroll.getChildAt(0).height) } }
     private fun render(s:State,t:List<Turn>) {
+        if(s.phase=="Generating" && lastState==s && previous.size==t.size && t.isNotEmpty() &&
+            previous.last().question==t.last().question && previous.last().answer!=t.last().answer &&
+            (0 until t.lastIndex).all {previous[it]===t[it]}) {
+            val follow=!scroll.canScrollVertically(1)
+            last?.text=t.last().answer.ifEmpty { "…" }
+            previous=t
+            if(follow) bottom()
+            return
+        }
+        lastState=s
         status.text=if(voice.active) voice.phase else s.line
         options.text=voice.badge
         options.isEnabled=!voice.active
@@ -337,16 +338,25 @@ class Chat:Activity() {
         replyActions.visibility=if(s.phase=="Ready" && !voice.active && !t.lastOrNull()?.answer.isNullOrBlank()) View.VISIBLE else View.GONE
         if(t==previous) return
         val follow=!scroll.canScrollVertically(1) || previous.isEmpty() || t.size>previous.size
-        if(t.size!=previous.size || t.dropLast(1)!=previous.dropLast(1) || t.lastOrNull()?.question!=previous.lastOrNull()?.question) {
-            messages.removeAllViews()
-            t.forEach { turn ->
+        // Each turn owns two views. Reuse the unchanged prefix, even at the history cap.
+        val shifted=t.size==60 && previous.size==60 && t.first()===previous[1]
+        val prior=if(shifted) previous.subList(1,previous.size) else previous
+        if(shifted) messages.removeViews(0,2)
+        var kept=0
+        while(kept<minOf(prior.size,t.size) && (prior[kept]==t[kept] ||
+            (kept==t.lastIndex && prior[kept].question==t[kept].question))) kept++
+        if(messages.childCount>kept*2) messages.removeViews(kept*2,messages.childCount-kept*2)
+        last=if(kept>0) messages.getChildAt(kept*2-1) as TextView else null
+        for(index in kept until t.size) {
+                val turn=t[index]
                 messages.addView(label(turn.question,16).apply {
-                    setTextIsSelectable(true);background=box(Color.rgb(55,40,50));setPadding(dp(15),dp(12),dp(15),dp(12))
-                },LinearLayout.LayoutParams(-2,-2).apply { gravity=Gravity.END;leftMargin=dp(30);topMargin=dp(12) })
-                messages.addView(label("GEMMA",11,accent).apply { letterSpacing=.14f;setPadding(0,dp(20),0,dp(6)) })
-                last=label(turn.answer.ifEmpty { "…" },17).apply { setTextIsSelectable(true);setPadding(0,0,0,dp(18)) }
+                    setTextIsSelectable(true);background=box(Color.rgb(38,36,43));setPadding(dp(15),dp(12),dp(15),dp(12))
+                },LinearLayout.LayoutParams(-2,-2).apply { gravity=Gravity.END;leftMargin=dp(if(resources.configuration.screenWidthDp>=640) 110 else 30);topMargin=dp(12) })
+                last=label(turn.answer.ifEmpty { "…" },17).apply {
+                    setTextIsSelectable(true);setPadding(dp(2),dp(16),dp(2),dp(18))
+                    setLineSpacing(dp(4).toFloat(),1f)
+                }
                 messages.addView(last)
-            }
         }
         last?.text=t.lastOrNull()?.answer?.ifEmpty { if(s.phase=="Generating") "…" else "No reply" }
         previous=t
@@ -379,7 +389,10 @@ class Chat:Activity() {
     override fun onStart() {
         super.onStart()
         foreground=true
-        if(splashDone) activateChat() else beginSplash()
+        if(splashDone) activateChat() else {
+            beginSplash()
+            if(!locked && !splashDone) ark.enter()
+        }
     }
     override fun onStop() {
         foreground=false;authorized=false

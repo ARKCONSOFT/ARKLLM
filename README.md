@@ -1,10 +1,11 @@
-# ARK LLM 1.5.0 — Standalone
+# ARK LLM 1.5.1 — Standalone
 
 ARKCON's Android 12+ ARM64 offline AI assistant, using Gemma 4 E2B and the LiteRT-LM runtime.
-Update the signed v1.3.0, v1.4.0 or v1.4.1 installation in place (dev.arkcon.llm, code 150). Never uninstall or clear storage to resolve a signing mismatch.
+Update the signed v1.3.0, v1.4.0, v1.4.1 or v1.5.0 installation in place (dev.arkcon.llm, code 151). Never uninstall or clear storage to resolve a signing mismatch.
 
-## New in v1.5.0
-- Open EN / ML → Voices. Get Hear2Read NG from Google Play, open it and download Malayalam. Back in Voices, select Malayalam → Hear2Read NG → Engine default or one of the installed voices. Set English independently or leave it on Automatic.
+## New in v1.5.1
+- Compact tablet header, simplified chat and dark tool dialogs. Open EN / ML → Voices to choose installed offline voices.
+- Model loading overlaps the splash when unlocked. Streaming updates reuse chat rows and coalesce rapid chunks.
 - Use Test Malayalam and Test English in airplane mode, then test Read aloud and Speaker. Speed is shared across languages and depends on engine support. Voice names come from Android and may omit gender.
 - One engine handles each reply. Android receives the text for synthesis through the selected TTS provider. Only use providers you trust. No engine or third-party speech asset is bundled.
 - Check saved voice choices after reopening and verify that existing chats and the downloaded Gemma model are still present.

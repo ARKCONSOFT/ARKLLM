@@ -8,5 +8,15 @@
     <item name="android:windowLightStatusBar">false</item>
     <item name="android:windowLightNavigationBar">false</item>
     <item name="android:colorAccent">#DC143C</item>
+    <item name="android:alertDialogTheme">@style/ArkDialog</item>
+  </style>
+  <style name="ArkDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+    <item name="android:windowBackground">@drawable/dialog_panel</item>
+    <item name="android:colorAccent">#FF6683</item>
+    <item name="android:colorBackground">#17171B</item>
+    <item name="android:textColorPrimary">#FAFAFC</item>
+    <item name="android:textColorSecondary">#BDBDC8</item>
+    <item name="android:windowMinWidthMajor">38%</item>
+    <item name="android:windowMinWidthMinor">92%</item>
   </style>
 </resources>

@@ -100,7 +100,13 @@ class PdfPlugin(private val chat:Chat,private val ui:CoroutineScope) {
         if(busy) {toast("Please finish the current PDF export.");return}
         dismissDialog()
         val root=LinearLayout(chat).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(22),dp(8),dp(22),dp(4))}
-        root.addView(Button(chat).apply {
+        fun toolButton()=Button(chat).apply {
+            setBackgroundResource(android.R.drawable.list_selector_background)
+            gravity=Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(dp(10),0,dp(10),0)
+            minimumHeight=dp(48)
+        }
+        root.addView(toolButton().apply {
             isAllCaps=false;text="Work tools & memory"
             setOnClickListener {dismissDialog();work.menu()}
         },-1,-2)
@@ -108,21 +114,21 @@ class PdfPlugin(private val chat:Chat,private val ui:CoroutineScope) {
         val toggle=CheckBox(chat).apply { text=descriptor.name;isChecked=enabled;textSize=18f }
         root.addView(toggle)
         root.addView(TextView(chat).apply {
-            text=descriptor.description+" No internet or broad storage permission is needed to render the document."
+            text="Save text or a reply as an A4 PDF on this device."
             setPadding(0,dp(6),0,dp(12))
         })
-        val export=Button(chat).apply {
+        val export=toolButton().apply {
             isAllCaps=false;text="Create PDF";isEnabled=enabled
             setOnClickListener {
                 dismissDialog()
                 edit("")
             }
         }
-        val ai=Button(chat).apply {
-            isAllCaps=false;text="Draft document with Gemma";isEnabled=enabled
+        val ai=toolButton().apply {
+            isAllCaps=false;text="Draft with Gemma";isEnabled=enabled
             setOnClickListener {dismissDialog();prompt()}
         }
-        val last=Button(chat).apply {
+        val last=toolButton().apply {
             isAllCaps=false;text="Use last reply";isEnabled=enabled
             setOnClickListener {dismissDialog();edit(chat.latestPdfAnswer().orEmpty())}
         }
@@ -130,7 +136,7 @@ class PdfPlugin(private val chat:Chat,private val ui:CoroutineScope) {
         toggle.setOnCheckedChangeListener { _,checked ->
             enabled=checked;export.isEnabled=checked;ai.isEnabled=checked;last.isEnabled=checked
         }
-        activeDialog=AlertDialog.Builder(chat).setTitle("Plugins").setView(ScrollView(chat).apply {addView(root)})
+        activeDialog=AlertDialog.Builder(chat).setTitle("Tools").setView(ScrollView(chat).apply {addView(root)})
             .setNegativeButton("Close",null).show()
     }
     private fun prompt() {

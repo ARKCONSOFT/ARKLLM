@@ -18,7 +18,7 @@ fun main() {
     val parts=speechParts(cut)
     check(parts.size>1 && parts.all {it.length<=450} && parts.joinToString(" ")==cut)
     println("Reply limits, Malayalam continuation, speech routing and segmentation passed")
-    val engines=listOf("default.tts","org.hear2read.h2rng")
+    val engines=listOf("default.tts","secondary.tts")
     check(speechEngineOrder("",engines,engines.first())==listOf(null,engines.last()))
     check(speechEngineOrder(engines.last(),engines,engines.first())==listOf(engines.last()))
     check(speechEngineOrder("uninstalled",engines,null).isEmpty())

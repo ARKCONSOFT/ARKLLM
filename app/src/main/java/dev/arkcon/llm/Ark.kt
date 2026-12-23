@@ -157,6 +157,7 @@ class Ark:Application() {
                         val before=answer
                         val part=StringBuilder()
                         var events=0
+                        var nextPaint=0L
                         if(extending) status.value=State("Generating","Continuing reply…")
                         try {
                             runner.createConversation(config).use { c ->
@@ -166,7 +167,11 @@ class Ark:Application() {
                                         if(stopped) { c.cancelProcess(); throw CancellationException() }
                                         events++
                                         part.append(chunk.contents.toString())
-                                        turns.value=old+Turn(q,if(extending) before+" "+part else part.toString())
+                                        val now=android.os.SystemClock.uptimeMillis()
+                                        if(events==1 || now>=nextPaint) {
+                                            turns.value=old+Turn(q,if(extending) before+" "+part else part.toString())
+                                            nextPaint=now+50L
+                                        }
                                     }
                                 } finally { active=null }
                             }
