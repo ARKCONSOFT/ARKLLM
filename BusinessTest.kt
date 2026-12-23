@@ -11,7 +11,7 @@ fun main() {
     check(c.contains("9615.457142857") && c.contains("Commission (5%): AED 480.772857"))
     val q=test(4,"Plywood","40","125","15","5")
     check(listOf("143.75","5750.00","287.50","6037.50","750.00").all {it in q})
-    check(test(5,"12300","7500","850").endsWith("4150.00"))
+    check(test(5,"12300","7500","850").endsWith("3950.00"))
     check(test(5,"2500\n3750\n1850\n4200","2000\n5000","850").endsWith("4450.00"))
     val d=test(6,"30","532","16","570")
     check(listOf("7448.00","units: 13","38.00","532.00").all {it in d})

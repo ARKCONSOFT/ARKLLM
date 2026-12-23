@@ -55,5 +55,5 @@ zipalign -f -p 4 raw.apk ARK-LLM-1.4.0-unsigned.apk
 if [[ -n "${ARK_KEYSTORE:-}" && -n "${ARK_KEYPASS_FILE:-}" ]]; then
     bash ../sign-release.sh
 else
-    echo "Unsigned APK created. Do not install until it is signed with the original v1.2.4 certificate."
+    echo "Unsigned APK created. Do not install until it is signed with the persistent v1.3.0 certificate."
 fi
