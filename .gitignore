@@ -1,0 +1,7 @@
+build/
+keys/
+*.p12
+*.jks
+*.keystore
+*.idsig
+local.properties
