@@ -49,9 +49,9 @@ java -Xmx3g -cp r8.jar com.android.tools.r8.D8 --min-api 31 --lib "$android" --o
 cp dex/classes*.dex bundle/
 sed 's/<manifest /<manifest package="dev.arkcon.llm" /' ../app/src/main/AndroidManifest.xml >AndroidManifest.xml
 aapt2 compile --dir ../app/src/main/res -o res.zip
-aapt2 link -I "$android" --manifest AndroidManifest.xml --min-sdk-version 31 --target-sdk-version 36 --version-code 130 --version-name 1.3.0 -0 mp4 -o raw.apk res.zip
+aapt2 link -I "$android" --manifest AndroidManifest.xml --min-sdk-version 31 --target-sdk-version 36 --version-code 140 --version-name 1.4.0 -0 mp4 -o raw.apk res.zip
 (cd bundle && zip -qr ../raw.apk .)
-zipalign -f -p 4 raw.apk ARK-LLM-1.3.0-unsigned.apk
+zipalign -f -p 4 raw.apk ARK-LLM-1.4.0-unsigned.apk
 if [[ -n "${ARK_KEYSTORE:-}" && -n "${ARK_KEYPASS_FILE:-}" ]]; then
     bash ../sign-release.sh
 else

@@ -80,7 +80,8 @@ class PdfPlugin(private val chat:Chat,private val ui:CoroutineScope) {
     private fun dp(n:Int)=(n*chat.resources.displayMetrics.density).toInt()
     private fun toast(s:String) = Toast.makeText(chat,s,Toast.LENGTH_LONG).show()
     private fun dismissDialog() { activeDialog?.dismiss();activeDialog=null }
-    fun closeDialogs() { dismissDialog() }
+    private val work by lazy { WorkTools(chat,this) }
+    fun closeDialogs() { work.close();dismissDialog() }
     fun save(state:Bundle) { pending?.let { state.putString("ark_pdf_pending",it.name) } }
     fun restore(state:Bundle?) {
         val name=state?.getString("ark_pdf_pending") ?: return
@@ -90,6 +91,7 @@ class PdfPlugin(private val chat:Chat,private val ui:CoroutineScope) {
         }
     }
     fun destroy(recreating:Boolean) {
+        work.close()
         closeDialogs()
         if(!recreating) pending?.delete()
         pending=null
@@ -98,6 +100,10 @@ class PdfPlugin(private val chat:Chat,private val ui:CoroutineScope) {
         if(busy) {toast("Please finish the current PDF export.");return}
         dismissDialog()
         val root=LinearLayout(chat).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(22),dp(8),dp(22),dp(4))}
+        root.addView(Button(chat).apply {
+            isAllCaps=false;text="Work tools & memory"
+            setOnClickListener {dismissDialog();work.menu()}
+        },-1,-2)
         val descriptor=builtInPlugins.first { it.id=="pdf" }
         val toggle=CheckBox(chat).apply { text=descriptor.name;isChecked=enabled;textSize=18f }
         root.addView(toggle)
@@ -109,19 +115,22 @@ class PdfPlugin(private val chat:Chat,private val ui:CoroutineScope) {
             isAllCaps=false;text="Create PDF";isEnabled=enabled
             setOnClickListener {
                 dismissDialog()
-                val last=chat.latestPdfAnswer()
-                edit(if(last.isNullOrBlank()) "" else last,"ARK LLM Document")
+                edit("")
             }
         }
         val ai=Button(chat).apply {
             isAllCaps=false;text="Draft document with Gemma";isEnabled=enabled
             setOnClickListener {dismissDialog();prompt()}
         }
-        root.addView(export,-1,-2);root.addView(ai,-1,-2)
-        toggle.setOnCheckedChangeListener { _,checked ->
-            enabled=checked;export.isEnabled=checked;ai.isEnabled=checked
+        val last=Button(chat).apply {
+            isAllCaps=false;text="Use last reply";isEnabled=enabled
+            setOnClickListener {dismissDialog();edit(chat.latestPdfAnswer().orEmpty())}
         }
-        activeDialog=AlertDialog.Builder(chat).setTitle("Plugins").setView(root)
+        root.addView(export,-1,-2);root.addView(ai,-1,-2);root.addView(last,-1,-2)
+        toggle.setOnCheckedChangeListener { _,checked ->
+            enabled=checked;export.isEnabled=checked;ai.isEnabled=checked;last.isEnabled=checked
+        }
+        activeDialog=AlertDialog.Builder(chat).setTitle("Plugins").setView(ScrollView(chat).apply {addView(root)})
             .setNegativeButton("Close",null).show()
     }
     private fun prompt() {

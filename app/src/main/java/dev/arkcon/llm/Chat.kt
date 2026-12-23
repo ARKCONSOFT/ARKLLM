@@ -84,6 +84,13 @@ class Chat:Activity() {
         },dp(106),dp(46))
         root.addView(header)
         val pluginRow=LinearLayout(this).apply {gravity=Gravity.END or Gravity.CENTER_VERTICAL}
+        pluginRow.addView(Switch(this).apply {
+            text="Speaker";setTextColor(Color.WHITE);textSize=15f
+            switchPadding=dp(8);gravity=Gravity.CENTER_VERTICAL
+            isChecked=voice.readAloud
+            contentDescription="Read Gemma replies aloud in the selected voice language"
+            setOnCheckedChangeListener { _,enabled -> voice.readAloud=enabled }
+        },LinearLayout.LayoutParams(0,dp(48),1f).apply {rightMargin=dp(12)})
         pluginRow.addView(Button(this).apply {
             text="Plugins";isAllCaps=false;setTextColor(Color.WHITE)
             setPadding(dp(14),0,dp(14),0);background=box(Color.rgb(34,34,38))
@@ -187,7 +194,7 @@ class Chat:Activity() {
                                 if(ask.isEmpty()) { input.text.clear();pdf.edit(latestPdfAnswer().orEmpty()) }
                                 else if(requestPdfDraft(ask)) input.text.clear()
                                 else input.error="Please shorten the PDF request or wait for Gemma."
-                            } else { input.text.clear();ark.send(q); bottom() }
+                            } else { input.text.clear();ark.send(q) {answer->if(canPresentPdf()) voice.readTyped(answer)}; bottom() }
                         }
                     }
                 }
@@ -259,7 +266,7 @@ class Chat:Activity() {
         if(!pdf.enabled || pdf.busy || voice.active || ark.status.value.phase!="Ready" || request.isBlank()) return false
         val prompt="Write a complete plain-text document in the requested language. Use readable headings and paragraphs. Request: "+request.trim()
         if(prompt.toByteArray().size>1320) return false
-        ark.send(prompt,complete={answer ->
+        ark.send(prompt,isolated=true,complete={answer ->
             if(answer!=null && foreground && (!locked || authorized) && !isFinishing && !isDestroyed && pdf.enabled)
                 pdf.edit(answer)
         })
@@ -307,7 +314,7 @@ class Chat:Activity() {
             else -> "Getting ready…"
         }
         caption.text=if(setup) "Use Wi-Fi for the one-time download from Hugging Face. You can turn off the screen. Interrupted downloads resume on retry."
-            else "Tap the mic to speak. Use EN or ML above to change language or turn on hands-free chat."
+            else "Turn on Speaker to hear replies. Select EN or ML for voice. Hands-free needs Speaker on."
         if(t==previous) return
         val follow=!scroll.canScrollVertically(1) || previous.isEmpty() || t.size>previous.size
         if(t.size!=previous.size || t.dropLast(1)!=previous.dropLast(1) || t.lastOrNull()?.question!=previous.lastOrNull()?.question) {

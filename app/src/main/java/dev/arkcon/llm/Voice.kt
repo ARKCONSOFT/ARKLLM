@@ -50,6 +50,20 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
             toast("No on-device speech recognition. Check Android offline speech settings.");return
         }
         val id=++generation
+        listen(id)
+    }
+    var readAloud:Boolean
+        get()=prefs.getBoolean("readAloud",false)
+        set(value) {
+            prefs.edit().putBoolean("readAloud",value).apply()
+            if(!value && (phase.startsWith("Speaking") || phase.startsWith("Preparing") || phase.startsWith("Hands-free"))) finish()
+        }
+    fun readTyped(answer:String?) {
+        if(!readAloud || active || answer.isNullOrBlank()) return
+        play(++generation,answer,false)
+    }
+    private fun play(id:Int,answer:String,fromMic:Boolean) {
+        if(!readAloud) { finish();return }
         sayStatus("Preparing $language voice…")
         handler.postDelayed({if(current(id) && phase.startsWith("Preparing")) finish("Voice service timed out.")},12000)
         try {
@@ -72,15 +86,16 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
                             if(s!="last") return
                             handler.post {
                                 if(!current(id)) return@post
-                                if(!loop) finish()
+                                if(!fromMic || !loop || !readAloud) finish()
                                 else {
+                                    releaseSpeech()
                                     sayStatus("Hands-free • Next question…")
-                                    handler.postDelayed({if(current(id)) listen(id)},650)
+                                    handler.postDelayed({if(current(id)) listen(++generation)},650)
                                 }
                             }
                         }
                     })
-                    listen(id)
+                    speak(answer)
                 }
             }
         } catch(e:Exception) { finish("Could not start speech output.") }
@@ -126,7 +141,7 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
                     sayStatus("Thinking…")
                     ark.send(q,language) { answer ->
                         if(current(id)) {
-                            if(answer.isNullOrBlank()) finish() else speak(answer)
+                            if(answer.isNullOrBlank()) finish() else play(id,answer,true)
                         }
                     }
                 }
@@ -156,11 +171,14 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
         handler.removeCallbacksAndMessages(null)
         val r=recognizer;recognizer=null
         runCatching {r?.cancel();r?.destroy()}
-        val t=speaker;speaker=null
-        runCatching {t?.stop();t?.shutdown()}
+        releaseSpeech()
         if(active && ark.status.value.phase=="Generating") ark.stop()
         if(active) sayStatus("")
         if(message!=null) toast(message)
+    }
+    private fun releaseSpeech() {
+        val t=speaker;speaker=null
+        runCatching {t?.stop();t?.shutdown()}
     }
     fun leave() {settings?.dismiss();finish()}
 }

@@ -18,8 +18,8 @@ class History(ctx:Context):SQLiteOpenHelper(ctx,"chat.db",null,1) {
 }
 const val SYSTEM="You are a helpful local assistant. Answer clearly in the user's language."
 // UTF-8 bytes conservatively budget text tokens, plus room for role markers.
-fun window(history:List<Turn>,q:String):List<Turn> {
-    var left=2048-512-96-SYSTEM.toByteArray().size-q.toByteArray().size
+fun window(history:List<Turn>,q:String,instruction:String=SYSTEM):List<Turn> {
+    var left=2048-512-96-instruction.toByteArray().size-q.toByteArray().size
     return history.asReversed().filter { it.answer.isNotBlank() }.takeWhile {
         left-=it.question.toByteArray().size+it.answer.toByteArray().size+32
         left>=0
@@ -113,7 +113,7 @@ class Ark:Application() {
         val c=active
         scope.launch(Dispatchers.Default) { runCatching { c?.cancelProcess() } }
     }
-    fun send(q:String,spokenLanguage:String?=null,complete:((String?)->Unit)?=null) {
+    fun send(q:String,spokenLanguage:String?=null,isolated:Boolean=false,complete:((String?)->Unit)?=null) {
         if(status.value.phase!="Ready" || q.isBlank()) { complete?.invoke(null);return }
         val runner=engine ?: run {complete?.invoke(null);return}
         val old=turns.value.takeLast(59)
@@ -125,8 +125,11 @@ class Ark:Application() {
             var problem:Throwable?=null
             try {
                 withContext(Dispatchers.Default) {
-                    val prior=window(old,q).flatMap { listOf(Message.user(it.question),Message.model(it.answer)) }
-                    val system=if(spokenLanguage==null) SYSTEM else "Answer in $spokenLanguage in 1-3 short spoken sentences. Use plain text."
+                    val base=if(spokenLanguage==null) SYSTEM else "Answer in $spokenLanguage in 1-3 short spoken sentences. Use plain text."
+                    val prefs=getSharedPreferences("work",MODE_PRIVATE)
+                    val memory=memoryPrompt(prefs.getString("profile","").orEmpty(),prefs.getString("rules","").orEmpty())
+                    val system=if((base+memory+q).toByteArray().size<=1440) base+memory else base
+                    val prior=window(if(isolated) emptyList() else old,q,system).flatMap { listOf(Message.user(it.question),Message.model(it.answer)) }
                     val config=ConversationConfig(systemInstruction=Contents.of(system),initialMessages=prior,
                         samplerConfig=SamplerConfig(topK=40,topP=0.9,temperature=0.7),maxOutputToken=if(spokenLanguage==null) 512 else 256)
                     runner.createConversation(config).use { c ->
