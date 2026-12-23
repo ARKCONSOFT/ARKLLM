@@ -1,7 +1,13 @@
-# ARK LLM 1.4.0 — Standalone
+# ARK LLM 1.4.1 — Standalone
 
 ARKCON's Android 12+ ARM64 offline AI assistant, using Gemma 4 E2B and the LiteRT-LM runtime.
-Update the signed v1.3.0 installation in place (dev.arkcon.llm, code 140). Never uninstall or clear storage to resolve a signing mismatch.
+Update the signed v1.3.0 or v1.4.0 installation in place (dev.arkcon.llm, code 141). Never uninstall or clear storage to resolve a signing mismatch.
+
+## New in v1.4.1
+- The status line shows 2K or 4K. Larger memory budgets allow up to 2048 text tokens, with up to 1024 on the smaller setting and 512 for voice.
+- One automatic continuation for likely cutoffs uses stream event count and punctuation as hints. Continue extends the last reply using a shortened prompt and its ending. Check for overlap or missing context.
+- Test speaker from EN/ML. Read aloud plays the latest reply once, even with automatic playback off. Playback uses media volume and installed offline voices, selecting Malayalam or English by script.
+- After updating, check saved chats and offline model, test both speech languages, and try stopping and continuing a long reply. Reopen the app to verify that the extended answer was saved once.
 
 ## New in v1.4.0
 - Speaker defaults off and remembers your choice. Switch on for completed chat replies using the selected offline EN or ML voice. Typed prompts never start the microphone. Switch off to stop playback. Hands-free requires Speaker.

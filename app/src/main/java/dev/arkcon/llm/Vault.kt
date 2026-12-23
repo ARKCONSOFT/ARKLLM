@@ -89,11 +89,12 @@ class CompatibleHistory(private val ctx:Context) {
         if(!encrypted) return legacy.recent()
         return thread(vault.read())?.rows?.takeLast(60).orEmpty()
     }
-    fun save(turn:Turn) {
-        if(!encrypted) {legacy.save(turn);return}
+    fun save(turn:Turn,previous:Turn?=null) {
+        if(!encrypted) {if(previous==null) legacy.save(turn) else legacy.extend(previous,turn);return}
         val book=vault.read()
         val log=thread(book) ?: ThreadLog(title="Voice chat").also { book.chats.add(it) }
-        log.rows=log.rows+turn
+        if(previous!=null) check(log.rows.lastOrNull()==previous)
+        log.rows=if(previous==null) log.rows+turn else log.rows.dropLast(1)+turn
         log.time=System.currentTimeMillis()
         vault.save(book)
         prefs.edit().putString("thread",log.id).apply()

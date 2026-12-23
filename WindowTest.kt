@@ -1,5 +1,23 @@
 package dev.arkcon.llm
 fun main() {
+    check(replyLimit(4096,250,false)==2048)
+    check(replyLimit(2048,1440,false)==512)
+    check(replyLimit(4096,250,true)==512)
+    val cut="മലയാളം ".repeat(160)+"അവർ ഉപയോഗിക്കുന്ന ഏറ്റവും പുതിയ"
+    check(probablyCut(cut,500,512))
+    check(!probablyCut(cut+".",500,512))
+    check(!probablyCut(cut,10,512))
+    check(appendReply(cut,"സാങ്കേതികവിദ്യ.")==cut+" സാങ്കേതികവിദ്യ.")
+    check(appendReply(cut,"അവർ ഉപയോഗിക്കുന്ന ഏറ്റവും പുതിയ സാങ്കേതികവിദ്യ.")==cut+" സാങ്കേതികവിദ്യ.")
+    check(appendReply(cut,"")==cut)
+    val prompt=continuation(cut,cut)
+    check(prompt.toByteArray().size<=1320 && '�' !in prompt && "ഏറ്റവും പുതിയ" in prompt)
+    check(speechTag(cut,"en-US")=="ml-IN")
+    check(speechTag("Hello there","ml-IN")=="en-US")
+    check(speechTag("123","ml-IN")=="ml-IN")
+    val parts=speechParts(cut)
+    check(parts.size>1 && parts.all {it.length<=450} && parts.joinToString(" ")==cut)
+    println("Reply limits, Malayalam continuation, speech routing and segmentation passed")
     val fresh=Turn("hello","hi")
     val huge=Turn("q","a".repeat(2000))
     check(window(listOf(huge,fresh),"next")==listOf(fresh))

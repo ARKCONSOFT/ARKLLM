@@ -3,6 +3,8 @@ package dev.arkcon.llm
 import android.app.*
 import android.content.*
 import android.os.*
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.speech.*
 import android.speech.tts.*
 import android.widget.Toast
@@ -36,6 +38,8 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
                 dialog.dismiss()
                 update()
                 if(start) begin()
+            }.setNeutralButton("Test speaker") {_,_->
+                readOnce(if(ml) "നമസ്കാരം. ശബ്ദ പരിശോധന വിജയിച്ചു." else "Hello. This is a speaker test.")
             }.setNegativeButton("Cancel",null).show()
     }
     fun begin() {
@@ -62,26 +66,60 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
         if(!readAloud || active || answer.isNullOrBlank()) return
         play(++generation,answer,false)
     }
-    private fun play(id:Int,answer:String,fromMic:Boolean) {
-        if(!readAloud) { finish();return }
-        sayStatus("Preparing $language voice…")
-        handler.postDelayed({if(current(id) && phase.startsWith("Preparing")) finish("Voice service timed out.")},12000)
+    fun readOnce(answer:String) {
+        if(!active && answer.isNotBlank() && ark.status.value.phase!="Generating")
+            play(++generation,answer,false,true)
+    }
+    private fun speechError(message:String) {
+        finish()
+        if(host.isFinishing || host.isDestroyed) return
+        settings=AlertDialog.Builder(host).setTitle("Speaker")
+            .setMessage(message+" Check media volume, Bluetooth and installed offline voices.")
+            .setPositiveButton("Voice settings") {_,_->
+                runCatching {host.startActivity(Intent("com.android.settings.TTS_SETTINGS"))}
+                    .onFailure {toast("Search Android Settings for Text-to-speech.")}
+            }.setNegativeButton("Close",null).show()
+    }
+    private fun play(id:Int,answer:String,fromMic:Boolean,once:Boolean=false,engine:String?=null) {
+        if(!readAloud && !once) {finish();return}
+        val audio=host.getSystemService(AudioManager::class.java)
+        if(audio.getStreamVolume(AudioManager.STREAM_MUSIC)==0) {
+            speechError("Media volume is zero.");return
+        }
+        val tag=speechTag(answer,locale)
+        val target=Locale.forLanguageTag(tag)
+        val name=if(tag=="ml-IN") "Malayalam" else "English"
+        sayStatus("Preparing $name voice…")
+        handler.postDelayed({if(current(id) && phase.startsWith("Preparing")) speechError("Voice service timed out.")},12000)
         try {
-            speaker=TextToSpeech(host.applicationContext) { result ->
+            speaker=TextToSpeech(host.applicationContext, { result ->
                 handler.post {
                     if(!current(id)) return@post
                     val t=speaker ?: return@post
                     val ok=runCatching {
-                        val v=t.voices.orEmpty().filter {
-                            it.locale.language==Locale.forLanguageTag(locale).language && !it.isNetworkConnectionRequired &&
-                                TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
-                        }.maxByOrNull { if(it.locale.toLanguageTag()==locale) 1 else 0 }
-                        result==TextToSpeech.SUCCESS && v!=null && t.setVoice(v)==TextToSpeech.SUCCESS
+                        check(result==TextToSpeech.SUCCESS)
+                        t.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                        fun offline(v:android.speech.tts.Voice?)=v!=null && v.locale.language==target.language &&
+                            !v.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in v.features.orEmpty()
+                        val loaded=t.setLanguage(target)>=0 && offline(t.voice)
+                        loaded || t.voices.orEmpty().filter {offline(it)}
+                            .sortedByDescending {it.locale.toLanguageTag()==tag}
+                            .any {t.setVoice(it)==TextToSpeech.SUCCESS}
                     }.getOrDefault(false)
-                    if(!ok) { finish("Install an offline $language text-to-speech voice in Android settings.");return@post }
+                    if(!ok) {
+                        val alternative=if(engine==null) runCatching {t.engines.firstOrNull {it.name!=t.defaultEngine}?.name}.getOrNull() else null
+                        if(alternative!=null) {
+                            releaseSpeech()
+                            play(++generation,answer,fromMic,once,alternative)
+                        } else speechError("No usable offline $name voice. Install the language in Text-to-speech settings.")
+                        return@post
+                    }
+                    var started=false
+                    handler.postDelayed({if(current(id) && !started) speechError("The voice engine did not start playback.")},15000)
                     t.setOnUtteranceProgressListener(object:UtteranceProgressListener(){
-                        override fun onStart(s:String?){}
-                        override fun onError(s:String?) { handler.post {if(current(id)) finish("Could not play the reply.")} }
+                        override fun onStart(s:String?){handler.post {started=true}}
+                        override fun onError(s:String?) { handler.post {if(current(id)) speechError("Android could not play the reply.")} }
                         override fun onDone(s:String?) {
                             if(s!="last") return
                             handler.post {
@@ -95,9 +133,9 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
                             }
                         }
                     })
-                    speak(answer)
+                    speak(answer,name)
                 }
-            }
+            },engine)
         } catch(e:Exception) { finish("Could not start speech output.") }
     }
     fun permission(granted:Boolean) {
@@ -153,16 +191,16 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1))
         } catch(e:Exception) { finish("Could not open the microphone.") }
     }
-    private fun speak(answer:String) {
+    private fun speak(answer:String,name:String) {
         val t=speaker ?: return finish()
-        sayStatus("Speaking • $language")
-        val parts=answer.replace("**","").chunked(2800)
+        sayStatus("Speaking • $name")
+        val parts=speechParts(answer)
         for((i,s) in parts.withIndex()) {
             val ok=runCatching {
                 t.speak(s,if(i==0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,null,
                     if(i==parts.lastIndex) "last" else "part$i")
             }.getOrNull()
-            if(ok!=TextToSpeech.SUCCESS) {finish("Could not play the reply.");return}
+            if(ok!=TextToSpeech.SUCCESS) {speechError("Android could not play the reply.");return}
         }
     }
     fun finish(message:String?=null) {

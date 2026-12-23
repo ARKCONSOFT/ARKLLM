@@ -45,6 +45,7 @@ class Chat:Activity() {
     private var auth:CancellationSignal?=null
     private var foreground=false
     private var authorized=false
+    private lateinit var replyActions:LinearLayout
     private var previous=listOf<Turn>()
     private var last:TextView?=null
     override fun onCreate(savedInstanceState:Bundle?) {
@@ -113,6 +114,24 @@ class Chat:Activity() {
         welcome.addView(title);welcome.addView(caption)
         inside.addView(welcome)
         messages=column();inside.addView(messages)
+        replyActions=LinearLayout(this).apply {
+            gravity=Gravity.END
+            visibility=View.GONE
+        }
+        fun replyButton(title:String,block:(Turn)->Unit) {
+            replyActions.addView(Button(this).apply {
+                text=title;isAllCaps=false
+                setOnClickListener {
+                    if(!voice.active && ark.status.value.phase=="Ready") ark.turns.value.lastOrNull()?.let(block)
+                }
+            })
+        }
+        replyButton("Read aloud") {voice.readOnce(it.answer)}
+        replyButton("Continue") {
+            ark.send(it.question,resume=true) {answer->if(canPresentPdf()) voice.readTyped(answer)}
+            bottom()
+        }
+        inside.addView(replyActions)
         scroll.addView(inside)
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val bar=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
@@ -315,6 +334,7 @@ class Chat:Activity() {
         }
         caption.text=if(setup) "Use Wi-Fi for the one-time download from Hugging Face. You can turn off the screen. Interrupted downloads resume on retry."
             else "Turn on Speaker to hear replies. Select EN or ML for voice. Hands-free needs Speaker on."
+        replyActions.visibility=if(s.phase=="Ready" && !voice.active && !t.lastOrNull()?.answer.isNullOrBlank()) View.VISIBLE else View.GONE
         if(t==previous) return
         val follow=!scroll.canScrollVertically(1) || previous.isEmpty() || t.size>previous.size
         if(t.size!=previous.size || t.dropLast(1)!=previous.dropLast(1) || t.lastOrNull()?.question!=previous.lastOrNull()?.question) {

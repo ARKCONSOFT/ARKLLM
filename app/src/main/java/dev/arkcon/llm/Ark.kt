@@ -14,12 +14,16 @@ class History(ctx:Context):SQLiteOpenHelper(ctx,"chat.db",null,1) {
     fun recent()=readableDatabase.rawQuery("SELECT q,a FROM turns ORDER BY id DESC LIMIT 60",null).use {
         buildList { while(it.moveToNext()) add(Turn(it.getString(0),it.getString(1))) }.reversed()
     }
+    fun extend(old:Turn,t:Turn) {
+        val values=ContentValues().apply {put("a",t.answer)}
+        check(writableDatabase.update("turns",values,"id=(SELECT MAX(id) FROM turns) AND q=? AND a=?",arrayOf(old.question,old.answer))==1)
+    }
     fun save(t:Turn)=writableDatabase.execSQL("INSERT INTO turns(q,a) VALUES(?,?)",arrayOf(t.question,t.answer))
 }
 const val SYSTEM="You are a helpful local assistant. Answer clearly in the user's language."
 // UTF-8 bytes conservatively budget text tokens, plus room for role markers.
-fun window(history:List<Turn>,q:String,instruction:String=SYSTEM):List<Turn> {
-    var left=2048-512-96-instruction.toByteArray().size-q.toByteArray().size
+fun window(history:List<Turn>,q:String,instruction:String=SYSTEM,context:Int=2048,output:Int=512):List<Turn> {
+    var left=context-output-96-instruction.toByteArray().size-q.toByteArray().size
     return history.asReversed().filter { it.answer.isNotBlank() }.takeWhile {
         left-=it.question.toByteArray().size+it.answer.toByteArray().size+32
         left>=0
@@ -32,6 +36,7 @@ class Ark:Application() {
     val turns=MutableStateFlow<List<Turn>>(emptyList())
     private val db by lazy { CompatibleHistory(this) }
     private var engine:Engine?=null
+    private var contextSize=2048
     private var backend=""
     private var visible=false
     private var timer:Job?=null
@@ -88,24 +93,30 @@ class Ark:Application() {
                     val info=ActivityManager.MemoryInfo()
                     getSystemService(ActivityManager::class.java)!!.getMemoryInfo(info)
                     check(!info.lowMemory) { "Low RAM. Close other apps and retry." }
-                    fun open(gpu:Boolean):Engine {
+                    fun open(gpu:Boolean,size:Int):Engine {
                         val e=Engine(EngineConfig(modelPath=model.path,backend=if(gpu) Backend.GPU() else Backend.CPU(),
-                            cacheDir=cacheDir.path,maxNumTokens=2048))
+                            cacheDir=cacheDir.path,maxNumTokens=size))
                         try {
                             e.initialize()
+                            contextSize=size
                             backend=if(gpu) "GPU" else "CPU"
                             return e
                         } catch(t:Throwable) { runCatching { e.close() }; throw t }
                     }
-                    if(info.totalMem<4_000_000_000L) open(false)
-                    else try { open(true) } catch(e:Exception) { open(false) } catch(e:LinkageError) { open(false) }
+                    fun load(size:Int):Engine {
+                        if(info.totalMem<4_000_000_000L) return open(false,size)
+                        return try {open(true,size)} catch(e:Exception) {open(false,size)} catch(e:LinkageError) {open(false,size)}
+                    }
+                    if(info.totalMem>=5_500_000_000L && info.availMem>2_000_000_000L)
+                        try {load(4096)} catch(e:Exception) {load(2048)}
+                    else load(2048)
                 }
                 ready()
             } catch(e:Throwable) { fail(e) }
         }
     }
     private fun ready() {
-        status.value=State("Ready","Offline  •  $backend")
+        status.value=State("Ready","Offline  •  $backend  •  ${contextSize/1024}K")
         if(pendingRelease) release()
     }
     fun stop() {
@@ -113,43 +124,63 @@ class Ark:Application() {
         val c=active
         scope.launch(Dispatchers.Default) { runCatching { c?.cancelProcess() } }
     }
-    fun send(q:String,spokenLanguage:String?=null,isolated:Boolean=false,complete:((String?)->Unit)?=null) {
+    fun send(q:String,spokenLanguage:String?=null,isolated:Boolean=false,resume:Boolean=false,complete:((String?)->Unit)?=null) {
         if(status.value.phase!="Ready" || q.isBlank()) { complete?.invoke(null);return }
         val runner=engine ?: run {complete?.invoke(null);return}
-        val old=turns.value.takeLast(59)
+        val previous=if(resume) turns.value.lastOrNull() ?: return else null
+        if(previous!=null && (previous.question!=q || previous.answer.isBlank())) return
+        val old=if(resume) turns.value.dropLast(1) else turns.value.takeLast(59)
         stopped=false
         status.value=State("Generating","Responding  •  $backend")
-        turns.value=old+Turn(q)
+        turns.value=old+(previous ?: Turn(q))
         scope.launch {
-            val answer=StringBuilder()
+            var answer=previous?.answer.orEmpty()
             var problem:Throwable?=null
             try {
                 withContext(Dispatchers.Default) {
                     val base=if(spokenLanguage==null) SYSTEM else "Answer in $spokenLanguage in 1-3 short spoken sentences. Use plain text."
                     val prefs=getSharedPreferences("work",MODE_PRIVATE)
                     val memory=memoryPrompt(prefs.getString("profile","").orEmpty(),prefs.getString("rules","").orEmpty())
-                    val system=if((base+memory+q).toByteArray().size<=1440) base+memory else base
-                    val prior=window(if(isolated) emptyList() else old,q,system).flatMap { listOf(Message.user(it.question),Message.model(it.answer)) }
-                    val config=ConversationConfig(systemInstruction=Contents.of(system),initialMessages=prior,
-                        samplerConfig=SamplerConfig(topK=40,topP=0.9,temperature=0.7),maxOutputToken=if(spokenLanguage==null) 512 else 256)
-                    runner.createConversation(config).use { c ->
-                        active=c
+                    for(pass in 0..1) {
+                        if(stopped) break
+                        val extending=answer.isNotEmpty()
+                        val prompt=if(extending) continuation(q,answer) else q
+                        val style=if(spokenLanguage==null) " Finish your last sentence. Use natural Malayalam when requested." else ""
+                        val system=listOf(base+style+memory,base+memory,base+style,base).first {
+                            (it+prompt).toByteArray().size<=contextSize-608
+                        }
+                        val limit=replyLimit(contextSize,(system+prompt).toByteArray().size,spokenLanguage!=null)
+                        val prior=window(if(isolated || extending) emptyList() else old,prompt,system,contextSize,limit)
+                            .flatMap { listOf(Message.user(it.question),Message.model(it.answer)) }
+                        val config=ConversationConfig(systemInstruction=Contents.of(system),initialMessages=prior,
+                            samplerConfig=SamplerConfig(topK=40,topP=0.9,temperature=0.7),maxOutputToken=limit)
+                        val before=answer
+                        val part=StringBuilder()
+                        var events=0
+                        if(extending) status.value=State("Generating","Continuing reply…")
                         try {
-                            if(!stopped) c.sendMessageStream(q).collect { chunk ->
-                                if(stopped) { c.cancelProcess(); throw CancellationException() }
-                                answer.append(chunk.contents.toString())
-                                turns.value=old+Turn(q,answer.toString())
+                            runner.createConversation(config).use { c ->
+                                active=c
+                                try {
+                                    if(!stopped) c.sendMessageStream(prompt).collect { chunk ->
+                                        if(stopped) { c.cancelProcess(); throw CancellationException() }
+                                        events++
+                                        part.append(chunk.contents.toString())
+                                        turns.value=old+Turn(q,if(extending) before+" "+part else part.toString())
+                                    }
+                                } finally { active=null }
                             }
-                        } finally { active=null }
+                        } finally { answer=appendReply(before,part.toString()) }
+                        if(extending || stopped || spokenLanguage!=null || !probablyCut(answer,events,limit)) break
                     }
                 }
             } catch(t:Throwable) { if(!stopped) problem=t }
             val turn=Turn(q,answer.toString())
             turns.value=old+turn
-            try { withContext(Dispatchers.IO) { db.save(turn) } }
+            try { withContext(Dispatchers.IO) { db.save(turn,previous) } }
             catch(t:Throwable) { problem=Exception("Could not save chat. Check free storage.") }
             if(problem==null) ready() else fail(problem)
-            complete?.invoke(turn.answer.takeIf { !stopped && problem==null && it.isNotBlank() })
+            complete?.invoke(turn.answer.drop(previous?.answer?.trimEnd()?.length ?: 0).takeIf { !stopped && problem==null && it.isNotBlank() })
         }
     }
     private fun release() {
