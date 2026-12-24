@@ -1,4 +1,4 @@
-name: ARK LLM 1.5.1 build
+name: ARK ONE 2.0.1 build
 on:
   push:
   workflow_dispatch:
@@ -72,12 +72,12 @@ jobs:
       - run: bash test.sh
       - name: Check package and version
         run: |
-          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging build/ARK-LLM-1.5.1-unsigned.apk | head -1
-          unzip -l build/ARK-LLM-1.5.1-unsigned.apk | grep ark_splash.mp4
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging build/ARK-ONE-2.0.1-unsigned.apk | head -1
+          unzip -l build/ARK-ONE-2.0.1-unsigned.apk | grep ark_splash.png
       - uses: actions/upload-artifact@v4
         with:
-          name: ARK-LLM-1.5.1-unsigned
-          path: build/ARK-LLM-1.5.1-unsigned.apk
+          name: ARK-ONE-2.0.1-unsigned
+          path: build/ARK-ONE-2.0.1-unsigned.apk
       - name: Check signing configuration
         id: config
         if: github.ref == 'refs/heads/main'
@@ -100,15 +100,15 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "$STORE" | tr -d '[:space:]' | base64 -d > "$key"
           sdk="$ANDROID_HOME/build-tools/36.0.0"
-          apk=build/ARK-LLM-1.5.1-signed.apk
-          "$sdk/apksigner" sign --ks "$key" --ks-key-alias arkllm --ks-pass env:PASS --out "$apk" build/ARK-LLM-1.5.1-unsigned.apk
+          apk=build/ARK-ONE-2.0.1-signed.apk
+          "$sdk/apksigner" sign --ks "$key" --ks-key-alias arkllm --ks-pass env:PASS --out "$apk" build/ARK-ONE-2.0.1-unsigned.apk
           "$sdk/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/certificate.txt"
           grep -F "Signer #1 certificate SHA-256 digest: fffed48b5404e0fa543a7abf0f2735fdc2cbad031e1e671b797efdcf9528ec52" "$RUNNER_TEMP/certificate.txt"
           "$sdk/aapt2" dump badging "$apk" > "$RUNNER_TEMP/package.txt"
-          grep -F "package: name='dev.arkcon.llm' versionCode='151' versionName='1.5.1'" "$RUNNER_TEMP/package.txt"
+          grep -F "package: name='dev.arkcon.llm' versionCode='201' versionName='2.0.1'" "$RUNNER_TEMP/package.txt"
       - uses: actions/upload-artifact@v4
         if: steps.config.outputs.ready == 'true'
         with:
-          name: ARK-LLM-1.5.1-signed
-          path: build/ARK-LLM-1.5.1-signed.apk
+          name: ARK-ONE-2.0.1-signed
+          path: build/ARK-ONE-2.0.1-signed.apk
           if-no-files-found: error

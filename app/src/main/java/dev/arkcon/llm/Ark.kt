@@ -11,14 +11,22 @@ data class State(val phase:String,val line:String,val percent:Int=-1)
 class History(ctx:Context):SQLiteOpenHelper(ctx,"chat.db",null,1) {
     override fun onCreate(db:SQLiteDatabase) = db.execSQL("CREATE TABLE turns(id INTEGER PRIMARY KEY, q TEXT, a TEXT)")
     override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int) {}
-    fun recent()=readableDatabase.rawQuery("SELECT q,a FROM turns ORDER BY id DESC LIMIT 60",null).use {
+    fun extend(id:String,old:Turn,t:Turn) {
+        val values=ContentValues().apply {put("a",t.answer)}
+        check(writableDatabase.update("turns",values,"id=(SELECT MAX(id) FROM turns WHERE thread=?) AND q=? AND a=?",arrayOf(id,old.question,old.answer))==1)
+    }
+    override fun onOpen(db:SQLiteDatabase) {
+        super.onOpen(db)
+        val needsColumn=db.rawQuery("SELECT * FROM turns LIMIT 0",null).use {it.getColumnIndex("thread")<0}
+        if(needsColumn) db.execSQL("ALTER TABLE turns ADD COLUMN thread TEXT NOT NULL DEFAULT 'legacy'")
+    }
+    fun listChats()=readableDatabase.rawQuery("SELECT thread,q FROM turns WHERE id IN (SELECT MIN(id) FROM turns GROUP BY thread) ORDER BY id DESC",null).use {
+        buildList {while(it.moveToNext()) add(it.getString(0) to it.getString(1).take(50))}
+    }
+    fun recent(id:String)=readableDatabase.rawQuery("SELECT q,a FROM turns WHERE thread=? ORDER BY id DESC LIMIT 60",arrayOf(id)).use {
         buildList { while(it.moveToNext()) add(Turn(it.getString(0),it.getString(1))) }.reversed()
     }
-    fun extend(old:Turn,t:Turn) {
-        val values=ContentValues().apply {put("a",t.answer)}
-        check(writableDatabase.update("turns",values,"id=(SELECT MAX(id) FROM turns) AND q=? AND a=?",arrayOf(old.question,old.answer))==1)
-    }
-    fun save(t:Turn)=writableDatabase.execSQL("INSERT INTO turns(q,a) VALUES(?,?)",arrayOf(t.question,t.answer))
+    fun save(id:String,t:Turn)=writableDatabase.execSQL("INSERT INTO turns(thread,q,a) VALUES(?,?,?)",arrayOf(id,t.question,t.answer))
 }
 const val SYSTEM="You are a helpful local assistant. Answer clearly in the user's language."
 // UTF-8 bytes conservatively budget text tokens, plus room for role markers.
@@ -119,6 +127,17 @@ class Ark:Application() {
         status.value=State("Ready","Offline  •  $backend  •  ${contextSize/1024}K")
         if(pendingRelease) release()
     }
+    suspend fun chats()=withContext(Dispatchers.IO){db.listChats()}
+    fun switchChat(id:String) {
+        if(status.value.phase!="Ready") return
+        status.value=State("Switching","Opening chat…")
+        scope.launch {
+            try {
+                turns.value=withContext(Dispatchers.IO){db.select(id)}
+                ready()
+            } catch(e:Exception){fail(e)}
+        }
+    }
     fun stop() {
         stopped=true
         val c=active
@@ -190,7 +209,7 @@ class Ark:Application() {
     }
     private fun release() {
         pendingRelease=true
-        if(status.value.phase in listOf("Generating","Loading")) return
+        if(status.value.phase in listOf("Generating","Loading","Switching")) return
         val e=engine ?: return
         engine=null
         status.value=State("Closing","Releasing memory…")

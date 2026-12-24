@@ -161,7 +161,7 @@ class PdfPlugin(private val chat:Chat,private val ui:CoroutineScope) {
         }
         dialog.show()
     }
-    fun edit(initial:String,title:String="ARK LLM Document") {
+    fun edit(initial:String,title:String="ARK ONE. Document") {
         if(!enabled || busy || chat.isFinishing || chat.isDestroyed) return
         dismissDialog()
         val documentTitle=EditText(chat).apply {

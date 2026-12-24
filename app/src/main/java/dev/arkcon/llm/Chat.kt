@@ -38,7 +38,10 @@ class Chat:Activity() {
     private lateinit var pdf:PdfPlugin
     private var splashDone=false
     private var splashView:FrameLayout?=null
-    private var splashPlayer:VideoView?=null
+    private lateinit var topic:TextView
+    private lateinit var compose:TextView
+    private var historyDialog:android.app.AlertDialog?=null
+
     private val splashHandler=Handler(Looper.getMainLooper())
     private val splashTimeout=Runnable { finishSplash() }
     private val locked by lazy { getSharedPreferences("gate",MODE_PRIVATE).getBoolean("lock",false) }
@@ -68,47 +71,51 @@ class Chat:Activity() {
         }
         val header=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         val model=column()
-        model.addView(label("Gemma 4 E2B",19).apply {
-            setTypeface(null,Typeface.BOLD);maxLines=1
-            setAutoSizeTextTypeUniformWithConfiguration(13,19,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+        model.addView(label("",22).apply {
+            text=android.text.SpannableString("ARK ONE.").apply {
+                for(i in listOf(5,7)) setSpan(android.text.style.ForegroundColorSpan(accent),i,i+1,33)
+            }
+            setTypeface(null,Typeface.BOLD);setSingleLine()
+            setAutoSizeTextTypeUniformWithConfiguration(13,22,1,android.util.TypedValue.COMPLEX_UNIT_SP)
         })
-        status=label("",13,muted).apply { setPadding(0,dp(3),0,0) }
+        status=label("",12,muted).apply { maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END }
         model.addView(status)
-        header.addView(model,LinearLayout.LayoutParams(0,-2,1f))
-        options=label("",14,muted).apply {
-            gravity=Gravity.CENTER
-            setOnClickListener {voice.options()}
-            contentDescription="Voice language and hands-free settings"
-        }
-        val controls=if(wide) header else LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
-        controls.addView(options,dp(56),dp(48))
-        controls.addView(Switch(this).apply {
-            text="Speaker";setTextColor(Color.WHITE);textSize=14f
-            switchPadding=dp(8);gravity=Gravity.CENTER_VERTICAL
-            isChecked=voice.readAloud
-            contentDescription="Read replies aloud"
-            setOnCheckedChangeListener { _,enabled -> voice.readAloud=enabled }
-        },LinearLayout.LayoutParams(-2,dp(48)))
-        if(!wide) controls.addView(Space(this),LinearLayout.LayoutParams(0,1,1f))
-        controls.addView(Button(this).apply {
-            text="Tools";isAllCaps=false;setTextColor(Color.WHITE)
-            background=box(Color.rgb(34,34,38))
-            setOnClickListener {pdf.show()}
-            contentDescription="Work tools, memory and PDFs"
-        },LinearLayout.LayoutParams(dp(76),dp(48)).apply {marginStart=dp(12);marginEnd=if(wide) dp(16) else 0})
-        header.addView(ImageView(this).apply {
-            val id=resources.getIdentifier("ark_wordmark","drawable",packageName)
-            setImageResource(id);scaleType=ImageView.ScaleType.FIT_CENTER
-            contentDescription="ARK LLM. by arkcon"
-        },dp(106),dp(46))
-        root.addView(header)
-        if(!wide) root.addView(controls)
-        root.addView(View(this).apply { setBackgroundColor(Color.rgb(40,40,44)) },
-            LinearLayout.LayoutParams(-1,dp(1)).apply { topMargin=dp(6) })
         progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             progressTintList=android.content.res.ColorStateList.valueOf(accent)
+            indeterminateTintList=progressTintList
         }
-        root.addView(progress,-1,dp(8))
+        model.addView(progress,-1,dp(6))
+        header.addView(model,LinearLayout.LayoutParams(0,-2,1f))
+        fun tool(icon:String,name:String,run:()->Unit)=label(icon,24).apply {
+            gravity=Gravity.CENTER;contentDescription=name
+            setOnClickListener { run() }
+            header.addView(this,dp(48),dp(48))
+        }
+        compose=tool("＋","New chat") { chooseChat(java.util.UUID.randomUUID().toString()) }
+        options=tool("⚙︎","Voice settings") { voice.options() }
+        tool("☰","Chat history and plugins") {
+            PopupMenu(this,header.getChildAt(header.childCount-1)).apply {
+                menu.add("Chat history").setOnMenuItemClickListener { history();true }
+                menu.add("Speaker").apply {
+                    isCheckable=true
+                    isChecked=voice.readAloud
+                    setOnMenuItemClickListener { voice.readAloud=!voice.readAloud;true }
+                }
+                menu.add("Tools, memory & PDFs").setOnMenuItemClickListener { pdf.show();true }
+                show()
+            }
+        }
+        root.addView(header)
+        val divider=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+        fun rule()=divider.addView(View(this).apply {setBackgroundColor(Color.rgb(54,54,54))},
+            LinearLayout.LayoutParams(0,maxOf(1,dp(1)),1f))
+        rule()
+        topic=label("New chat",13,muted).apply {
+            setPadding(dp(10),dp(6),dp(10),dp(6));setSingleLine()
+            maxWidth=(resources.displayMetrics.widthPixels*.62f).toInt()
+            ellipsize=android.text.TextUtils.TruncateAt.END
+        }
+        divider.addView(topic);rule();root.addView(divider)
         scroll=ScrollView(this)
         val inside=column()
         welcome=column().apply { setPadding(dp(8),dp(72),dp(8),dp(20)) }
@@ -217,7 +224,7 @@ class Chat:Activity() {
         if(locked) {
             content.visibility=View.INVISIBLE
             content.isClickable=true
-            screen.addView(Button(this).apply { text="Unlock ARK LLM";setOnClickListener {unlock()} },
+            screen.addView(Button(this).apply { text="Unlock ARK ONE.";setOnClickListener {unlock()} },
                 FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
         }
         screen.addView(content,-1,-1)
@@ -230,30 +237,44 @@ class Chat:Activity() {
             setBackgroundColor(Color.BLACK);isClickable=true;isFocusable=true
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val player=VideoView(this)
-        splashView=overlay;splashPlayer=player
-        // The chat stays behind an opaque overlay until playback finishes.
-        overlay.addView(player,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
-        screen.addView(overlay,FrameLayout.LayoutParams(-1,-1))
-        try {
-            val id=resources.getIdentifier("ark_splash","raw",packageName)
-            check(id!=0)
-            player.setOnPreparedListener { media ->
-                media.isLooping=false;media.setVolume(0f,0f)
-                if(foreground && !splashDone) player.start()
+        val artwork=Splash(this)
+        splashView=overlay
+        overlay.addView(artwork,-1,-1)
+        screen.addView(overlay,-1,-1)
+        artwork.postOnAnimation {
+            if(!splashDone) {
+                android.animation.ValueAnimator.ofFloat(0f,1f).apply {
+                    duration=1000
+                    interpolator=android.view.animation.LinearInterpolator()
+                    addUpdateListener { artwork.reveal=it.animatedValue as Float }
+                    start()
+                }
+                splashHandler.postDelayed(splashTimeout,1000)
             }
-            player.setOnCompletionListener { finishSplash() }
-            player.setOnErrorListener { _,_,_ -> finishSplash();true }
-            player.setVideoURI(android.net.Uri.parse("android.resource://$packageName/$id"))
-            splashHandler.postDelayed(splashTimeout,1500)
-        } catch(e:Exception) {finishSplash()}
+        }
+    }
+    private fun chooseChat(id:String) {
+        if(voice.active || pdf.busy || ark.status.value.phase!="Ready") return
+        if(input.text.isNotBlank()) {input.error="Send or clear your draft before switching chats.";return}
+        ark.switchChat(id)
+    }
+    private fun history() {
+        ui.launch {
+            val items=try { ark.chats() } catch(e:Exception) {
+                Toast.makeText(this@Chat,"Unable to read chats",Toast.LENGTH_SHORT).show();return@launch
+            }
+            if(!canPresentPdf()) return@launch
+            val dialog=android.app.AlertDialog.Builder(this@Chat).setTitle("Chat history")
+                .setNegativeButton("Close",null)
+            if(items.isEmpty()) dialog.setMessage("No saved chats yet.")
+            else dialog.setItems(items.map {it.second}.toTypedArray()) { _,i -> chooseChat(items[i].first) }
+            historyDialog=dialog.show()
+        }
     }
     private fun finishSplash() {
         if(splashDone) return
         splashDone=true
         splashHandler.removeCallbacks(splashTimeout)
-        runCatching { splashPlayer?.stopPlayback() }
-        splashPlayer=null
         splashView?.let {screen.removeView(it)}
         splashView=null
         if(foreground) activateChat()
@@ -300,8 +321,16 @@ class Chat:Activity() {
             return
         }
         lastState=s
-        status.text=if(voice.active) voice.phase else s.line
-        options.text=voice.badge
+        status.text=when {
+            voice.active -> voice.phase
+            s.phase=="Ready" -> "Gemma 4 E2B • Loaded • "+s.line.substringAfterLast("•").trim()
+            s.phase=="Loading" -> "Gemma 4 E2B • Loading"
+            else -> s.line
+        }
+        topic.text=t.firstOrNull()?.question?.substringBefore('\n')?.take(48) ?: "New chat"
+        compose.isEnabled=s.phase=="Ready" && !voice.active
+        compose.alpha=if(compose.isEnabled) 1f else .4f
+        options.contentDescription="Voice settings • "+voice.badge
         options.isEnabled=!voice.active
         mic.visibility=if(s.phase=="Ready" || s.phase=="Generating") View.VISIBLE else View.GONE
         mic.isEnabled=s.phase=="Ready" || voice.active
@@ -334,7 +363,7 @@ class Chat:Activity() {
             else -> "Getting ready…"
         }
         caption.text=if(setup) "Use Wi-Fi for the one-time download from Hugging Face. You can turn off the screen. Interrupted downloads resume on retry."
-            else "Turn on Speaker to hear replies. Select EN or ML for voice. Hands-free needs Speaker on."
+            else if(s.phase=="Retry") s.line else "Use the menu for Speaker and tools. Tap the gear for voice settings."
         replyActions.visibility=if(s.phase=="Ready" && !voice.active && !t.lastOrNull()?.answer.isNullOrBlank()) View.VISIBLE else View.GONE
         if(t==previous) return
         val follow=!scroll.canScrollVertically(1) || previous.isEmpty() || t.size>previous.size
@@ -377,7 +406,7 @@ class Chat:Activity() {
         auth=signal
         val methods=android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
             android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Unlock ARK LLM")
+        android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Unlock ARK ONE.")
             .setAllowedAuthenticators(methods).build()
             .authenticate(signal,mainExecutor,object:android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
                 override fun onAuthenticationSucceeded(result:android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
@@ -398,13 +427,13 @@ class Chat:Activity() {
         foreground=false;authorized=false
         if(!splashDone) finishSplash()
         if(locked) {content.visibility=View.INVISIBLE;pdf.closeDialogs()}
+        historyDialog?.dismiss();historyDialog=null
         voice.leave()
         ark.leave()
         super.onStop()
     }
     override fun onDestroy() {
         splashHandler.removeCallbacks(splashTimeout)
-        runCatching {splashPlayer?.stopPlayback()}
         pdf.destroy(isChangingConfigurations)
         auth?.cancel();auth=null;ui.cancel();super.onDestroy()
     }

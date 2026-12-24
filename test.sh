@@ -1,5 +1,6 @@
 set -e
 cd "$(dirname "$0")"
+python3 history_test.py
 cd build
 java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -cp "code.jar:$(echo deps/*.jar|tr ' ' ':')" ../WindowTest.kt ../BusinessTest.kt -d check.jar
 java -cp 'code.jar:check.jar:deps/*' dev.arkcon.llm.WindowTestKt

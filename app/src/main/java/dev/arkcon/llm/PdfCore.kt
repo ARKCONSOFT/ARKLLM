@@ -13,7 +13,7 @@ object PdfCore {
     const val MAX_TITLE=120
     data class Draft(val title:String,val body:String)
     fun validate(title:String,body:String):Draft {
-        val name=title.trim().ifEmpty {"ARK LLM Document"}
+        val name=title.trim().ifEmpty {"ARK ONE. Document"}
         require(name.length<=MAX_TITLE) {"Title must contain no more than $MAX_TITLE characters."}
         require(body.isNotBlank()) {"Add document content first."}
         require(body.length<=MAX_TEXT) {"Document exceeds $MAX_TEXT characters. Split it into smaller documents."}

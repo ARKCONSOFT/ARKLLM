@@ -38,7 +38,7 @@ class Transfer: Service() {
     private lateinit var lock:PowerManager.WakeLock
     override fun onBind(intent:Intent?)=null
     private fun note(s:String,p:Int) = Notification.Builder(this,"model")
-        .setContentTitle("ARK LLM • Gemma 4 E2B").setContentText(s)
+        .setContentTitle("ARK ONE. • Gemma 4 E2B").setContentText(s)
         .setSmallIcon(android.R.drawable.stat_sys_download).setOnlyAlertOnce(true)
         .setContentIntent(PendingIntent.getActivity(this,0,Intent(this,Chat::class.java),PendingIntent.FLAG_IMMUTABLE))
         .setProgress(100,p.coerceAtLeast(0),p<0).setOngoing(true).build()

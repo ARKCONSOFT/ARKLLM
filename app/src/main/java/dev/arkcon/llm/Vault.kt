@@ -84,15 +84,22 @@ class CompatibleHistory(private val ctx:Context) {
         file.exists() && SQLiteDatabase.openDatabase(file.path,null,SQLiteDatabase.OPEN_READONLY).use { it.version==2 }
     }
     private val prefs by lazy { ctx.getSharedPreferences("voice",Context.MODE_PRIVATE) }
-    private fun thread(book:Book)=book.chats.firstOrNull { it.id==prefs.getString("thread","") }
-    fun recent():List<Turn> {
-        if(!encrypted) return legacy.recent()
-        return thread(vault.read())?.rows?.takeLast(60).orEmpty()
+    private fun selected()=prefs.getString("thread",if(encrypted) "" else "legacy").orEmpty()
+    @Synchronized fun listChats():List<Pair<String,String>> = if(!encrypted) legacy.listChats()
+        else vault.read().chats.sortedByDescending {it.time}.map {it.id to it.title}
+    private fun read(id:String):List<Turn> = if(!encrypted) legacy.recent(id)
+        else vault.read().chats.firstOrNull {it.id==id}?.rows?.takeLast(60).orEmpty()
+    @Synchronized fun recent()=read(selected())
+    @Synchronized fun select(id:String):List<Turn> {
+        val rows=read(id)
+        prefs.edit().putString("thread",id).apply()
+        return rows
     }
-    fun save(turn:Turn,previous:Turn?=null) {
-        if(!encrypted) {if(previous==null) legacy.save(turn) else legacy.extend(previous,turn);return}
+    @Synchronized fun save(turn:Turn,previous:Turn?=null) {
+        val id=selected()
+        if(!encrypted) {if(previous==null) legacy.save(id,turn) else legacy.extend(id,previous,turn);return}
         val book=vault.read()
-        val log=thread(book) ?: ThreadLog(title="Voice chat").also { book.chats.add(it) }
+        val log=book.chats.firstOrNull {it.id==id} ?: ThreadLog(title=turn.question.take(50)).also {book.chats.add(it)}
         if(previous!=null) check(log.rows.lastOrNull()==previous)
         log.rows=if(previous==null) log.rows+turn else log.rows.dropLast(1)+turn
         log.time=System.currentTimeMillis()

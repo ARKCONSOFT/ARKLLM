@@ -1,10 +1,19 @@
-# ARK LLM 1.5.1 — Standalone
+# ARK ONE. 2.0.1 — Personal Intelligence
+
+Formerly ARK LLM. Upgrade the signed GitHub v1.5.1 through the signed main build only. Version code 201. Keep the existing app and its storage.
+
+## New in 2.0.1
+- A1. icon and responsive one-second splash.
+- Use + to begin another chat. Open the menu to switch saved chats, toggle Speaker or access work tools and PDFs. Use the gear for voice settings.
+- The original conversation remains in history. Test Continue after switching between chats. Verify the existing model, chat history, Malayalam and English speech after updating.
+
+## Earlier releases
 
 ARKCON's Android 12+ ARM64 offline AI assistant, using Gemma 4 E2B and the LiteRT-LM runtime.
-Update the signed v1.3.0, v1.4.0, v1.4.1 or v1.5.0 installation in place (dev.arkcon.llm, code 151). Never uninstall or clear storage to resolve a signing mismatch.
+Update the signed v1.3.0, v1.4.0, v1.4.1 or v1.5.0 installation in place (dev.arkcon.llm, code 201). Never uninstall or clear storage to resolve a signing mismatch.
 
 ## New in v1.5.1
-- Compact tablet header, simplified chat and dark tool dialogs. Open EN / ML → Voices to choose installed offline voices.
+- Compact tablet header, simplified chat and dark tool dialogs. Open gear → Voices to choose installed offline voices.
 - Model loading overlaps the splash when unlocked. Streaming updates reuse chat rows and coalesce rapid chunks.
 - Use Test Malayalam and Test English in airplane mode, then test Read aloud and Speaker. Speed is shared across languages and depends on engine support. Voice names come from Android and may omit gender.
 - One engine handles each reply. Android receives the text for synthesis through the selected TTS provider. Only use providers you trust. No engine or third-party speech asset is bundled.

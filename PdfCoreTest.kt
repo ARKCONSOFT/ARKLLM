@@ -1,7 +1,7 @@
 package dev.arkcon.llm
 
 fun main() {
-    check(PdfCore.validate("", "Hello").title=="ARK LLM Document")
+    check(PdfCore.validate("", "Hello").title=="ARK ONE. Document")
     check(PdfCore.validate("Report", "one\r\ntwo\rthree").body=="one\ntwo\nthree")
     val malayalam="മലയാളം — രേഖ"
     check(PdfCore.validate("Test",malayalam).body==malayalam)
