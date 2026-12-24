@@ -1,6 +1,13 @@
-# ARK ONE. 2.0.1 — Personal Intelligence
+# ARK ONE. 2.1.0 — Personal Intelligence
 
-Formerly ARK LLM. Upgrade the signed GitHub v1.5.1 through the signed main build only. Version code 201. Keep the existing app and its storage.
+Install the signed main build over 2.0.1. Version code 210. Keep app storage intact.
+
+## Teaching with typed messages
+Tap Teach under the latest reply. Replace the answer with your preferred text and save. Repeat the exact request in a new chat to retrieve it. Keep each request self-contained because a short follow-up like “send it” could mean different things later. Clear the answer field to save just a rule. Corrections leave old chat entries untouched.
+
+Choose WhatsApp, Email or General for a rule. Keep reusable preferences free of customer information. The three newest distinct rules for that category are considered within the prompt budget. Long prompts can leave too little room for the profile or rules. Manage entries under Saved corrections. Entries are stored in app-private preferences on the device. No model weights change. Voice conversations and PDF generation retain their own prompts.
+
+EC Mode defaults to WhatsApp for typed drafts. Explicit email requests use an email format. The common nuts and washers price comparison wording uses a local sales template when there is no custom WhatsApp rule. Other variations go to Gemma. Check all figures and recipients before sending.
 
 ## New in 2.0.1
 - A1. icon and responsive one-second splash.

@@ -160,19 +160,28 @@ class Ark:Application() {
                     val base=if(spokenLanguage==null) SYSTEM else "Answer in $spokenLanguage in 1-3 short spoken sentences. Use plain text."
                     val prefs=getSharedPreferences("work",MODE_PRIVATE)
                     val memory=memoryPrompt(prefs.getString("profile","").orEmpty(),prefs.getString("rules","").orEmpty())
+                    val typed=spokenLanguage==null && !isolated
+                    val lessons=if(typed) Learning.read(this@Ark) else emptyList()
+                    val channel=if(typed) Drafting.scope(q) else "General"
+                    val saved=if(typed && !resume) Drafting.exact(q,lessons) ?:
+                        Drafting.template(q)?.takeUnless { lessons.any {it.scope==channel && it.rule.isNotBlank()} } else null
+                    if(saved!=null) {
+                        answer=saved
+                        return@withContext
+                    }
                     for(pass in 0..1) {
                         if(stopped) break
                         val extending=answer.isNotEmpty()
                         val prompt=if(extending) continuation(q,answer) else q
                         val style=if(spokenLanguage==null) " Finish your last sentence. Use natural Malayalam when requested." else ""
-                        val system=listOf(base+style+memory,base+memory,base+style,base).first {
-                            (it+prompt).toByteArray().size<=contextSize-608
-                        }
+                        val budget=contextSize-608-prompt.toByteArray().size
+                        val system=if(typed) Drafting.instructions(q,lessons,memory,base,style,budget)
+                            else listOf(base+memory,base).first {it.toByteArray().size<=budget}
                         val limit=replyLimit(contextSize,(system+prompt).toByteArray().size,spokenLanguage!=null)
                         val prior=window(if(isolated || extending) emptyList() else old,prompt,system,contextSize,limit)
                             .flatMap { listOf(Message.user(it.question),Message.model(it.answer)) }
                         val config=ConversationConfig(systemInstruction=Contents.of(system),initialMessages=prior,
-                            samplerConfig=SamplerConfig(topK=40,topP=0.9,temperature=0.7),maxOutputToken=limit)
+                            samplerConfig=SamplerConfig(topK=40,topP=0.9,temperature=if(channel=="General") 0.7 else 0.25),maxOutputToken=limit)
                         val before=answer
                         val part=StringBuilder()
                         var events=0
@@ -195,6 +204,7 @@ class Ark:Application() {
                                 } finally { active=null }
                             }
                         } finally { answer=appendReply(before,part.toString()) }
+                        if(channel=="WhatsApp" && !extending) answer=Drafting.clean(answer)
                         if(extending || stopped || spokenLanguage!=null || !probablyCut(answer,events,limit)) break
                     }
                 }

@@ -48,6 +48,7 @@ class Chat:Activity() {
     private var auth:CancellationSignal?=null
     private var foreground=false
     private var authorized=false
+    private val learning by lazy { Learning(this) }
     private lateinit var replyActions:LinearLayout
     private var lastState:State?=null
     private var previous=listOf<Turn>()
@@ -96,6 +97,7 @@ class Chat:Activity() {
         tool("☰","Chat history and plugins") {
             PopupMenu(this,header.getChildAt(header.childCount-1)).apply {
                 menu.add("Chat history").setOnMenuItemClickListener { history();true }
+                menu.add("Saved corrections").setOnMenuItemClickListener {learning.list();true}
                 menu.add("Speaker").apply {
                     isCheckable=true
                     isChecked=voice.readAloud
@@ -137,12 +139,21 @@ class Chat:Activity() {
                 }
             })
         }
+        replyButton("Teach") { learning.edit(it) }
+        replyButton("Copy") {
+            getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("ARK ONE.",it.answer))
+            if(Build.VERSION.SDK_INT<33) Toast.makeText(this,"Copied",Toast.LENGTH_SHORT).show()
+        }
         replyButton("Read aloud") {voice.readOnce(it.answer)}
         replyButton("Continue") {
             ark.send(it.question,resume=true) {answer->if(canPresentPdf()) voice.readTyped(answer)}
             bottom()
         }
-        inside.addView(replyActions)
+        inside.addView(HorizontalScrollView(this).apply {
+            isFillViewport=true
+            addView(replyActions)
+        })
         scroll.addView(inside)
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val bar=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
@@ -427,6 +438,7 @@ class Chat:Activity() {
         foreground=false;authorized=false
         if(!splashDone) finishSplash()
         if(locked) {content.visibility=View.INVISIBLE;pdf.closeDialogs()}
+        learning.close()
         historyDialog?.dismiss();historyDialog=null
         voice.leave()
         ark.leave()
