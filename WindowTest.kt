@@ -1,5 +1,14 @@
 package dev.arkcon.llm
 fun main() {
+    val person=Persona("Mira","Careful",2,"Warm")
+    check(person.instruction(SYSTEM,512).contains("Mira"))
+    check(person.instruction(SYSTEM,512).contains("Careful"))
+    check(person.instruction(SYSTEM,512).contains("Warm"))
+    check(person.instruction(SYSTEM,120).toByteArray().size<=120)
+    check((0..5).map {person.greeting(it,18)}.distinct().size==6)
+    check(person.greeting(0,8).contains("morning"))
+    check(Persona.levels.indices.map {person.copy(level=it).instruction(SYSTEM,512)}.distinct().size==4)
+    println("Personality, greeting rotation and prompt budget passed")
     check(replyLimit(4096,250,false)==2048)
     check(replyLimit(2048,1440,false)==512)
     check(replyLimit(4096,250,true)==512)

@@ -31,19 +31,27 @@ class Chat:Activity() {
     private lateinit var input:EditText
     private lateinit var action:Button
     private lateinit var mic:ImageButton
-    private lateinit var options:TextView
+    private lateinit var brand:TextView
+    private lateinit var bar:LinearLayout
+    private lateinit var person:Persona
+    private var editor:android.app.AlertDialog?=null
+    private val greetingPrefs by lazy {getSharedPreferences("persona",MODE_PRIVATE)}
+    private var greetingIndex=0
+    private var opening=true
+    private var openingHour=0
+    private fun rotateGreeting() {
+        greetingIndex=(greetingPrefs.getInt("last",-1)+1)%6
+        greetingPrefs.edit().putInt("last",greetingIndex).apply()
+        openingHour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    }
     private lateinit var voice:Voice
     private lateinit var content:LinearLayout
     private lateinit var screen:FrameLayout
     private lateinit var pdf:PdfPlugin
-    private var splashDone=false
-    private var splashView:FrameLayout?=null
     private lateinit var topic:TextView
     private lateinit var compose:TextView
     private var historyDialog:android.app.AlertDialog?=null
 
-    private val splashHandler=Handler(Looper.getMainLooper())
-    private val splashTimeout=Runnable { finishSplash() }
     private val locked by lazy { getSharedPreferences("gate",MODE_PRIVATE).getBoolean("lock",false) }
     private var auth:CancellationSignal?=null
     private var foreground=false
@@ -55,7 +63,11 @@ class Chat:Activity() {
     private var last:TextView?=null
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        splashDone=savedInstanceState?.getBoolean("splash_done") ?: false
+        person=Persona.read(this)
+        greetingIndex=greetingPrefs.getInt("last",-1)
+        if(greetingIndex<0) rotateGreeting()
+        openingHour=savedInstanceState?.getInt("hour") ?: java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        opening=savedInstanceState?.getBoolean("opening") ?: true
         pdf=PdfPlugin(this,ui)
         pdf.restore(savedInstanceState)
         window.setDecorFitsSystemWindows(false)
@@ -72,15 +84,14 @@ class Chat:Activity() {
         }
         val header=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         val model=column()
-        model.addView(label("",22).apply {
-            text=android.text.SpannableString("ARK ONE.").apply {
-                for(i in listOf(5,7)) setSpan(android.text.style.ForegroundColorSpan(accent),i,i+1,33)
-            }
+        brand=label("",22).apply {
             setTypeface(null,Typeface.BOLD);setSingleLine()
             setAutoSizeTextTypeUniformWithConfiguration(13,22,1,android.util.TypedValue.COMPLEX_UNIT_SP)
-        })
+        }
+        model.addView(brand)
         status=label("",12,muted).apply { maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END }
         model.addView(status)
+        model.addView(label("Gemma 4 E2B",11,muted))
         progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             progressTintList=android.content.res.ColorStateList.valueOf(accent)
             indeterminateTintList=progressTintList
@@ -92,8 +103,7 @@ class Chat:Activity() {
             setOnClickListener { run() }
             header.addView(this,dp(48),dp(48))
         }
-        compose=tool("＋","New chat") { chooseChat(java.util.UUID.randomUUID().toString()) }
-        options=tool("⚙︎","Voice settings") { voice.options() }
+        compose=tool("＋","New chat") { chooseChat(java.util.UUID.randomUUID().toString(),true) }
         tool("☰","Chat history and plugins") {
             PopupMenu(this,header.getChildAt(header.childCount-1)).apply {
                 menu.add("Chat history").setOnMenuItemClickListener { history();true }
@@ -105,26 +115,42 @@ class Chat:Activity() {
                     setOnMenuItemClickListener { voice.readAloud=!voice.readAloud;true }
                 }
                 menu.add("Tools, memory & PDFs").setOnMenuItemClickListener { pdf.show();true }
+                menu.add("Voice chat settings").apply {
+                    isEnabled=!voice.active
+                    setOnMenuItemClickListener {voice.options();true}
+                }
+                menu.add("Personality settings").apply {
+                    isEnabled=!voice.active && ark.status.value.phase!="Generating"
+                    setOnMenuItemClickListener {
+                        editor=profileEditor(person) {
+                            person=it
+                            render(ark.status.value,ark.turns.value)
+                        }
+                        true
+                    }
+                }
                 show()
             }
         }
         root.addView(header)
         val divider=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-        fun rule()=divider.addView(View(this).apply {setBackgroundColor(Color.rgb(54,54,54))},
+        fun rule()=divider.addView(View(this).apply {background=GradientDrawable(
+            if(divider.childCount==0) GradientDrawable.Orientation.LEFT_RIGHT else GradientDrawable.Orientation.RIGHT_LEFT,
+            intArrayOf(Color.TRANSPARENT,Color.rgb(108,108,115)))},
             LinearLayout.LayoutParams(0,maxOf(1,dp(1)),1f))
         rule()
-        topic=label("New chat",13,muted).apply {
+        topic=label("New chat",14).apply {
+            setTypeface(null,Typeface.BOLD)
             setPadding(dp(10),dp(6),dp(10),dp(6));setSingleLine()
             maxWidth=(resources.displayMetrics.widthPixels*.62f).toInt()
             ellipsize=android.text.TextUtils.TruncateAt.END
         }
         divider.addView(topic);rule();root.addView(divider)
-        scroll=ScrollView(this)
-        val inside=column()
-        welcome=column().apply { setPadding(dp(8),dp(72),dp(8),dp(20)) }
-        welcome.addView(label("ON DEVICE",12,accent).apply { letterSpacing=.16f })
-        title=label("",28).apply { setPadding(0,dp(12),0,dp(10));setTypeface(null,Typeface.BOLD) }
-        caption=label("",16,muted)
+        scroll=ScrollView(this).apply {isFillViewport=true}
+        val inside=column().apply {gravity=Gravity.BOTTOM}
+        welcome=column().apply {setPadding(dp(4),dp(14),dp(4),dp(20))}
+        title=label("",14,muted).apply {setPadding(0,0,0,dp(6));setTypeface(null,Typeface.BOLD)}
+        caption=label("",17)
         welcome.addView(title);welcome.addView(caption)
         inside.addView(welcome)
         messages=column();inside.addView(messages)
@@ -161,11 +187,15 @@ class Chat:Activity() {
         })
         scroll.addView(inside)
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        val bar=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+        bar=LinearLayout(this).apply {
+            gravity=Gravity.CENTER_VERTICAL
+            background=box(Color.rgb(192,192,192)).apply {cornerRadius=dp(27).toFloat()}
+            setPadding(0,dp(2),dp(4),dp(2))
+        }
         mic=ImageButton(this).apply {
             setImageDrawable(getDrawable(resources.getIdentifier("i_mic","drawable",packageName)))
-            setColorFilter(accent)
-            background=box(Color.rgb(31,31,35))
+            setColorFilter(Color.BLACK)
+            background=null
             contentDescription="Start voice chat"
             setOnClickListener {
                 if(voice.active) voice.finish()
@@ -175,27 +205,16 @@ class Chat:Activity() {
                 }
             }
         }
-        bar.addView(mic,LinearLayout.LayoutParams(dp(48),dp(50)).apply {rightMargin=dp(8)})
         field=FrameLayout(this)
         input=EditText(this).apply {
             id=12345;isSaveEnabled=!locked
-            hint="Message Gemma"
             textSize=16f
-            setSingleLine(true)
+            setSingleLine(false);maxLines=5
             imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-            setTextColor(Color.WHITE)
-            setHintTextColor(muted)
-            setPadding(dp(16),dp(12),dp(12),dp(12))
+            setTextColor(Color.BLACK);setHintTextColor(Color.rgb(56,56,60))
+            background=null
+            setPadding(dp(18),dp(12),0,dp(12))
             minimumHeight=dp(50)
-            fun outline(focus:Boolean) {
-                background=GradientDrawable().apply {
-                    cornerRadius=dp(18).toFloat()
-                    setColor(Color.rgb(24,24,28))
-                    if(focus) setStroke(dp(1),accent)
-                }
-            }
-            outline(false)
-            setOnFocusChangeListener { _,focused -> outline(focused) }
             setOnEditorActionListener { _,key,_ ->
                 if(key==android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
                     if(ark.status.value.phase=="Ready") action.performClick()
@@ -204,9 +223,11 @@ class Chat:Activity() {
             }
         }
         field.addView(input,FrameLayout.LayoutParams(-1,-2))
-        bar.addView(field,LinearLayout.LayoutParams(0,-2,1f).apply { rightMargin=dp(8) })
+        bar.addView(field,LinearLayout.LayoutParams(0,-2,1f))
+        bar.addView(mic,dp(48),dp(50))
         action=Button(this).apply {
-            isAllCaps=false;setTextColor(Color.WHITE);background=box(accent)
+            isAllCaps=false;setTextColor(Color.BLACK);background=null
+            setPadding(0,0,0,0);gravity=Gravity.CENTER;stateListAnimator=null
             setOnClickListener {
                 if(voice.active) { voice.finish();return@setOnClickListener }
                 when(ark.status.value.phase) {
@@ -247,31 +268,11 @@ class Chat:Activity() {
         setContentView(screen)
         ui.launch { combine(ark.status,ark.turns) { s,t -> s to t }.collect { (s,t) -> render(s,t) } }
     }
-    private fun beginSplash() {
-        if(splashDone || splashView!=null) return
-        val overlay=FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK);isClickable=true;isFocusable=true
-            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        val artwork=Splash(this)
-        splashView=overlay
-        overlay.addView(artwork,-1,-1)
-        screen.addView(overlay,-1,-1)
-        artwork.postOnAnimation {
-            if(!splashDone) {
-                android.animation.ValueAnimator.ofFloat(0f,1f).apply {
-                    duration=1000
-                    interpolator=android.view.animation.LinearInterpolator()
-                    addUpdateListener { artwork.reveal=it.animatedValue as Float }
-                    start()
-                }
-                splashHandler.postDelayed(splashTimeout,1000)
-            }
-        }
-    }
-    private fun chooseChat(id:String) {
+    private fun chooseChat(id:String,fresh:Boolean=false) {
         if(voice.active || pdf.busy || ark.status.value.phase!="Ready") return
         if(input.text.isNotBlank()) {input.error="Send or clear your draft before switching chats.";return}
+        opening=fresh
+        if(fresh) rotateGreeting()
         ark.switchChat(id)
     }
     private fun salesExamples() {
@@ -332,19 +333,12 @@ class Chat:Activity() {
             historyDialog=dialog.show()
         }
     }
-    private fun finishSplash() {
-        if(splashDone) return
-        splashDone=true
-        splashHandler.removeCallbacks(splashTimeout)
-        splashView?.let {screen.removeView(it)}
-        splashView=null
-        if(foreground) activateChat()
-    }
     private fun activateChat() {
         if(locked && !authorized) unlock() else showChat()
     }
     override fun onSaveInstanceState(outState:Bundle) {
-        outState.putBoolean("splash_done",splashDone)
+        outState.putBoolean("opening",opening)
+        outState.putInt("hour",openingHour)
         pdf.save(outState)
         super.onSaveInstanceState(outState)
     }
@@ -382,23 +376,30 @@ class Chat:Activity() {
             return
         }
         lastState=s
+        val loaded=s.phase in listOf("Ready","Generating","Switching")
+        val lamp=when {
+            loaded -> Color.rgb(52,211,124)
+            s.phase in listOf("Loading","Checking") -> Color.rgb(255,178,64)
+            else -> accent
+        }
+        brand.text=android.text.SpannableString("ARK ONE.").apply {
+            for(i in listOf(5,7)) setSpan(android.text.style.ForegroundColorSpan(lamp),i,i+1,33)
+        }
+        input.hint="Message to ${person.name}"
         status.text=when {
-            voice.active -> voice.phase
-            s.phase=="Ready" -> "Gemma 4 E2B • Loaded • "+s.line.substringAfterLast("•").trim()
-            s.phase=="Loading" -> "Gemma 4 E2B • Loading"
-            else -> s.line
+            voice.active -> "${person.name} · ${voice.phase}"
+            loaded -> "${person.name} is loaded. · ${ark.capacity}"
+            s.phase=="Loading" -> "Loading ${person.name}…"
+            else -> "${person.name} · ${s.line}"
         }
         topic.text=t.firstOrNull()?.question?.substringBefore('\n')?.take(48) ?: "New chat"
         compose.isEnabled=s.phase=="Ready" && !voice.active
         compose.alpha=if(compose.isEnabled) 1f else .4f
-        options.contentDescription="Voice settings • "+voice.badge
-        options.isEnabled=!voice.active
         mic.visibility=if(s.phase=="Ready" || s.phase=="Generating") View.VISIBLE else View.GONE
         mic.isEnabled=s.phase=="Ready" || voice.active
         mic.alpha=if(mic.isEnabled) 1f else .4f
         mic.contentDescription=if(voice.active) "End voice chat" else "Start voice chat"
-        mic.setColorFilter(if(voice.active) Color.BLACK else accent)
-        mic.background=box(if(voice.active) accent else Color.rgb(31,31,35))
+        mic.background=if(voice.active) box(Color.WHITE) else null
         val chat=s.phase=="Ready" || s.phase=="Generating"
         val setup=s.phase in listOf("Install","Download")
         progress.visibility=if(s.phase in listOf("Checking","Loading","Download","Closing")) View.VISIBLE else View.GONE
@@ -406,25 +407,30 @@ class Chat:Activity() {
         if(s.percent>=0) progress.progress=s.percent
         field.visibility=if(chat) View.VISIBLE else View.GONE
         input.isEnabled=s.phase=="Ready" && !voice.active
-        action.text=if(voice.active) "Stop" else when(s.phase) {
-            "Ready" -> "Send"
-            "Generating" -> "Stop"
-            "Install" -> "Download  •  2.48 GB"
-            "Idle" -> "Reload"
+        val stopping=voice.active || s.phase=="Generating"
+        action.text=when {
+            stopping -> "■"
+            s.phase=="Ready" -> "↑"
+            s.phase=="Install" -> "Download  •  2.48 GB"
+            s.phase=="Idle" -> "Reload"
             else -> "Retry"
         }
+        action.textSize=if(chat && !stopping) 30f else 16f
+        action.contentDescription=if(stopping) "Stop" else if(chat) "Send" else action.text
         action.visibility=if(chat || s.phase in listOf("Retry","Install","Idle")) View.VISIBLE else View.GONE
-        val actionWidth=if(chat) dp(74) else -1
+        bar.visibility=action.visibility
+        val actionWidth=if(chat) dp(48) else -1
         if(action.layoutParams.width!=actionWidth) action.layoutParams=LinearLayout.LayoutParams(actionWidth,dp(50))
-        welcome.visibility=if(t.isEmpty() || setup) View.VISIBLE else View.GONE
+        if(previous.isEmpty() && t.isNotEmpty() && !chat) opening=false
+        val greeting=chat && (t.isEmpty() || opening)
+        welcome.visibility=if(greeting || setup || s.phase=="Retry") View.VISIBLE else View.GONE
         title.text=when {
             setup -> "Set up offline chat"
-            chat -> "What’s on your mind?"
-            s.phase=="Retry" -> "Setup needs attention"
-            else -> "Getting ready…"
+            greeting -> person.name
+            else -> "Setup needs attention"
         }
         caption.text=if(setup) "Use Wi-Fi for the one-time download from Hugging Face. You can turn off the screen. Interrupted downloads resume on retry."
-            else if(s.phase=="Retry") s.line else "Use the menu for Speaker and tools. Tap the gear for voice settings."
+            else if(greeting) person.greeting(greetingIndex,openingHour) else s.line
         replyActions.visibility=if(s.phase=="Ready" && !voice.active && !t.lastOrNull()?.answer.isNullOrBlank()) View.VISIBLE else View.GONE
         if(t==previous) return
         val follow=!scroll.canScrollVertically(1) || previous.isEmpty() || t.size>previous.size
@@ -479,14 +485,11 @@ class Chat:Activity() {
     override fun onStart() {
         super.onStart()
         foreground=true
-        if(splashDone) activateChat() else {
-            beginSplash()
-            if(!locked && !splashDone) ark.enter()
-        }
+        activateChat()
     }
     override fun onStop() {
         foreground=false;authorized=false
-        if(!splashDone) finishSplash()
+        editor?.dismiss();editor=null
         if(locked) {content.visibility=View.INVISIBLE;pdf.closeDialogs()}
         salesPreview?.dismiss();salesPreview=null
         learning.close()
@@ -496,7 +499,6 @@ class Chat:Activity() {
         super.onStop()
     }
     override fun onDestroy() {
-        splashHandler.removeCallbacks(splashTimeout)
         pdf.destroy(isChangingConfigurations)
         auth?.cancel();auth=null;ui.cancel();super.onDestroy()
     }

@@ -1,6 +1,10 @@
-# ARK ONE. 2.2.0 — Personal Intelligence
+# ARK ONE. 2.3.0 — Personal Intelligence
 
-Install the signed GitHub main build over 2.1.0. Version code 220. Keep existing app storage intact.
+Install the signed main build over 2.2.0. Version code 230. Keep existing app storage intact.
+
+The app opens directly into chat or the existing unlock prompt. The N and dot turn green when Gemma loads. The header shows the active 2K or 4K context. Tap + for a new chat with a rotating local greeting.
+
+Open ☰ → Voice chat settings (6) or Personality settings (7). The default name is Emma. Name, characteristics, intelligence level and personality are stored locally. The levels change response instructions, with a shorter output budget in Quick mode. The model stays the same. Sales calculations and exact saved replies retain their own formatting.
 
 ## Sales drafts
 Open ☰ → Sales drafts. Select an example, replace all sample details, then tap Preview. Edit returns to the notes and Copy places only the customer preview on the clipboard. This screen works without model generation and does not save the preview to chat. Regular chat entries, including internal costs in your prompt, remain in your local history.

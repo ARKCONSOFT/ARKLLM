@@ -48,10 +48,13 @@ java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-st
 java -Xmx3g -cp r8.jar com.android.tools.r8.D8 --min-api 31 --lib "$android" --output dex code.jar deps/*.jar
 cp dex/classes*.dex bundle/
 sed 's/<manifest /<manifest package="dev.arkcon.llm" /' ../app/src/main/AndroidManifest.xml >AndroidManifest.xml
-aapt2 compile --dir ../app/src/main/res -o res.zip
-aapt2 link -I "$android" --manifest AndroidManifest.xml --min-sdk-version 31 --target-sdk-version 36 --version-code 220 --version-name 2.2.0 -0 mp4 -o raw.apk res.zip
+rm -rf release-res
+cp -R ../app/src/main/res release-res
+rm -f release-res/raw/ark_splash.mp4 release-res/drawable-nodpi/ark_{splash,wordmark}.png
+aapt2 compile --dir release-res -o res.zip
+aapt2 link -I "$android" --manifest AndroidManifest.xml --min-sdk-version 31 --target-sdk-version 36 --version-code 230 --version-name 2.3.0 -0 mp4 -o raw.apk res.zip
 (cd bundle && zip -qr ../raw.apk .)
-zipalign -f -p 4 raw.apk ARK-ONE-2.2.0-unsigned.apk
+zipalign -f -p 4 raw.apk ARK-ONE-2.3.0-unsigned.apk
 if [[ -n "${ARK_KEYSTORE:-}" && -n "${ARK_KEYPASS_FILE:-}" ]]; then
     bash ../sign-release.sh
 else

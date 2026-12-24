@@ -45,6 +45,7 @@ class Ark:Application() {
     private val db by lazy { CompatibleHistory(this) }
     private var engine:Engine?=null
     private var contextSize=2048
+    val capacity get()="${contextSize/1024}K"
     private var backend=""
     private var visible=false
     private var timer:Job?=null
@@ -162,6 +163,7 @@ class Ark:Application() {
                         answer=if(resume) previous?.answer ?: calculated else calculated
                         return@withContext
                     }
+                    val persona=Persona.read(this@Ark)
                     val base=if(spokenLanguage==null) SYSTEM else "Answer in $spokenLanguage in 1-3 short spoken sentences. Use plain text."
                     val prefs=getSharedPreferences("work",MODE_PRIVATE)
                     val memory=memoryPrompt(prefs.getString("profile","").orEmpty(),prefs.getString("rules","").orEmpty())
@@ -180,9 +182,11 @@ class Ark:Application() {
                         val prompt=if(extending) continuation(q,answer) else q
                         val style=if(spokenLanguage==null) " Finish your last sentence. Use natural Malayalam when requested." else ""
                         val budget=contextSize-608-prompt.toByteArray().size
-                        val system=if(typed) Drafting.instructions(q,lessons,memory,base,style,budget)
-                            else listOf(base+memory,base).first {it.toByteArray().size<=budget}
+                        val personalized=persona.instruction(base,budget)
+                        val system=if(typed) Drafting.instructions(q,lessons,memory,personalized,style,budget)
+                            else listOf(personalized+memory,personalized,base).first {it.toByteArray().size<=budget}
                         val limit=replyLimit(contextSize,(system+prompt).toByteArray().size,spokenLanguage!=null)
+                            .let { if(persona.level==0 && channel=="General" && !isolated) minOf(it,384) else it }
                         val prior=window(if(isolated || extending) emptyList() else old.filterNot { Sales.sensitive(it.question) },prompt,system,contextSize,limit)
                             .flatMap { listOf(Message.user(it.question),Message.model(it.answer)) }
                         val config=ConversationConfig(systemInstruction=Contents.of(system),initialMessages=prior,

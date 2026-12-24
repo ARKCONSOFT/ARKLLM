@@ -1,0 +1,37 @@
+package dev.arkcon.llm
+
+import android.content.Context
+
+data class Persona(val name:String="Emma", val traits:String="Thoughtful and practical",
+                   val level:Int=1, val tone:String="Friendly and professional") {
+    companion object {
+        val levels=listOf("Quick","Balanced","Advanced","Deep thinking")
+        fun read(ctx:Context):Persona {
+            val p=ctx.getSharedPreferences("persona",0)
+            val d=Persona()
+            return Persona(p.getString("name",null)?.trim()?.ifBlank { d.name } ?: d.name,
+                p.getString("traits",d.traits).orEmpty(),p.getInt("level",1).coerceIn(levels.indices),
+                p.getString("tone",d.tone).orEmpty())
+        }
+    }
+    fun save(ctx:Context) {
+        ctx.getSharedPreferences("persona",0).edit().putString("name",name).putString("traits",traits)
+            .putInt("level",level).putString("tone",tone).apply()
+    }
+    fun instruction(base:String,budget:Int):String {
+        val depth=listOf("Be brief.","Be clear and direct.","Explain important details.",
+            "Check assumptions and calculations. Summarize the reasons for your answer.")[level]
+        var text=base
+        for(part in listOf("Your name is $name.",depth,"Tone: $tone.","Traits: $traits.")) {
+            if(part=="Tone: ." || part=="Traits: .") continue
+            if(("$text $part").toByteArray().size<=budget) text+=" $part"
+        }
+        return text
+    }
+    fun greeting(i:Int,hour:Int):String {
+        val time=when(hour){in 5..11->"morning";in 12..16->"afternoon";else->"evening"}
+        return listOf("Good $time. What’s on your mind?", "What would you like to work on today?",
+            "Hi, I’m $name. Where shall we start?", "What can I help you figure out?",
+            "Have a question or something you’d like to draft?", "What’s first on your list today?")[i%6]
+    }
+}
