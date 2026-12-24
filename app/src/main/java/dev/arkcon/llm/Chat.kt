@@ -121,8 +121,61 @@ class Chat:Activity() {
         panel.showAsDropDown(anchor,0,dp(6),Gravity.END)
     }
 
+    private var intro:FrameLayout?=null
+    private var video:VideoView?=null
+    private var firstLaunch=false
+    private lateinit var details:LinearLayout
+    private fun dismissIntro() {
+        val layer=intro ?: return
+        intro=null
+        video?.stopPlayback()
+        video=null
+        screen.removeView(layer)
+        if(foreground && !isFinishing && !isDestroyed) activateChat()
+    }
+    private fun startIntro() {
+        val layer=FrameLayout(this).apply { setBackgroundColor(Color.BLACK);isClickable=true }
+        intro=layer
+        screen.addView(layer,-1,-1)
+        layer.postDelayed({dismissIntro()},2800)
+        layer.post {
+            if(intro!==layer) return@post
+            val w=minOf((layer.width*.82f).toInt(),dp(660),layer.height*2)
+            val movie=VideoView(this)
+            video=movie
+            layer.addView(movie,FrameLayout.LayoutParams(w,w*320/1100,Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply {
+                rightMargin=(layer.width*.05f).toInt()
+            })
+            movie.setOnCompletionListener {dismissIntro()}
+            movie.setOnErrorListener {_,_,_->dismissIntro();true}
+            movie.setVideoURI(android.net.Uri.parse("android.resource://$packageName/raw/ark_splash"))
+            movie.start()
+        }
+    }
+    private inner class Processing:android.graphics.drawable.Drawable() {
+        private val ink=Paint(Paint.ANTI_ALIAS_FLAG).apply {color=Color.rgb(255,211,0);strokeCap=Paint.Cap.ROUND}
+        override fun draw(canvas:Canvas) {
+            val x=bounds.exactCenterX();val y=bounds.exactCenterY()
+            val r=minOf(x,y)-dp(2)
+            ink.style=Paint.Style.FILL
+            canvas.drawCircle(x,y,r-dp(5),ink)
+            ink.style=Paint.Style.STROKE;ink.strokeWidth=dp(2).toFloat()
+            val angle=if(android.animation.ValueAnimator.areAnimatorsEnabled()) (SystemClock.uptimeMillis()%960L)*.375f else 0f
+            canvas.drawArc(x-r,y-r,x+r,y+r,angle,112f,false,ink)
+            if(android.animation.ValueAnimator.areAnimatorsEnabled()) scheduleSelf(tick,SystemClock.uptimeMillis()+16)
+        }
+        private val tick=Runnable { invalidateSelf() }
+        override fun setAlpha(alpha:Int) { ink.alpha=alpha }
+        override fun setColorFilter(filter:ColorFilter?) {ink.colorFilter=filter}
+        override fun getOpacity()=PixelFormat.TRANSLUCENT
+    }
+    private fun pulse(target:View,on:Boolean) {
+        if(on && target.background !is Processing) target.background=Processing()
+        if(!on && target.background is Processing) target.background=null
+    }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        firstLaunch=savedInstanceState==null
         person=Persona.read(this)
         greetingIndex=greetingPrefs.getInt("last",-1)
         if(greetingIndex<0) rotateGreeting()
@@ -143,12 +196,15 @@ class Chat:Activity() {
             }
         }
         val header=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-        val model=column()
+        details=column().apply {visibility=View.GONE}
+        val model=details
         brand=label("",22).apply {
             setTypeface(null,Typeface.BOLD);setSingleLine()
             setAutoSizeTextTypeUniformWithConfiguration(13,22,1,android.util.TypedValue.COMPLEX_UNIT_SP)
         }
-        model.addView(brand)
+        brand.gravity=Gravity.CENTER_VERTICAL
+        brand.setOnClickListener {details.visibility=if(details.visibility==View.VISIBLE) View.GONE else View.VISIBLE}
+        header.addView(brand,LinearLayout.LayoutParams(0,dp(48),1f))
         status=label("",12,muted).apply { maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END }
         model.addView(status)
         model.addView(label("Gemma 4 E2B",11,muted))
@@ -156,12 +212,13 @@ class Chat:Activity() {
             progressTintList=android.content.res.ColorStateList.valueOf(accent)
             indeterminateTintList=progressTintList
         }
-        model.addView(progress,-1,dp(6))
-        header.addView(model,LinearLayout.LayoutParams(0,-2,1f))
+
         compose=iconButton("new","New chat") {chooseChat(java.util.UUID.randomUUID().toString(),true)}
         header.addView(compose,dp(48),dp(48))
         header.addView(iconButton("more","Menu") {showMenu(header.getChildAt(header.childCount-1))},dp(48),dp(48))
         root.addView(header)
+        root.addView(details)
+        root.addView(progress,-1,dp(6))
         val divider=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         fun rule()=divider.addView(View(this).apply {background=GradientDrawable(
             if(divider.childCount==0) GradientDrawable.Orientation.LEFT_RIGHT else GradientDrawable.Orientation.RIGHT_LEFT,
@@ -213,9 +270,13 @@ class Chat:Activity() {
         })
         scroll.addView(inside)
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        val lowerRule=View(this).apply {background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.TRANSPARENT,muted,Color.TRANSPARENT))}
+        root.addView(lowerRule,LinearLayout.LayoutParams(-1,dp(1)).apply {topMargin=dp(5);bottomMargin=dp(8)})
         bar=LinearLayout(this).apply {
             gravity=Gravity.CENTER_VERTICAL
-            background=box(Color.rgb(192,192,192)).apply {cornerRadius=dp(27).toFloat()}
+            elevation=dp(5).toFloat()
+            background=box(Color.rgb(18,18,20)).apply {cornerRadius=dp(27).toFloat();setStroke(dp(1),Color.DKGRAY)}
             setPadding(0,dp(2),dp(4),dp(2))
         }
         mic=ImageButton(this).apply {
@@ -237,7 +298,7 @@ class Chat:Activity() {
             textSize=16f
             setSingleLine(false);maxLines=5
             imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-            setTextColor(Color.BLACK);setHintTextColor(Color.rgb(56,56,60))
+            setTextColor(Color.WHITE);setHintTextColor(muted)
             background=null
             setPadding(dp(18),dp(12),0,dp(12))
             minimumHeight=dp(50)
@@ -411,7 +472,7 @@ class Chat:Activity() {
         brand.text=android.text.SpannableString("ARK ONE.").apply {
             for(i in listOf(5,7)) setSpan(android.text.style.ForegroundColorSpan(lamp),i,i+1,33)
         }
-        input.hint="Message to ${person.name}"
+        input.hint="Message ${person.name}"
         status.text=when {
             voice.active -> "${person.name} · ${voice.phase}"
             loaded -> "${person.name} is loaded. · ${ark.capacity}"
@@ -425,7 +486,11 @@ class Chat:Activity() {
         mic.isEnabled=s.phase=="Ready" || voice.active
         mic.alpha=if(mic.isEnabled) 1f else .4f
         mic.contentDescription=if(voice.active) "End voice chat" else "Start voice chat"
-        mic.background=if(voice.active) box(Color.WHITE) else null
+        val listening=voice.active && listOf("Starting","Listening","Recognizing","Thinking").any {voice.phase.startsWith(it)}
+        pulse(mic,listening)
+        mic.setColorFilter(if(listening) Color.BLACK else Color.WHITE)
+        pulse(action,s.phase=="Generating" && !voice.active)
+        action.setTextColor(if(action.background is Processing) Color.BLACK else Color.WHITE)
         val chat=s.phase=="Ready" || s.phase=="Generating"
         val setup=s.phase in listOf("Install","Download")
         progress.visibility=if(s.phase in listOf("Checking","Loading","Download","Closing")) View.VISIBLE else View.GONE
@@ -519,10 +584,11 @@ class Chat:Activity() {
     override fun onStart() {
         super.onStart()
         foreground=true
-        activateChat()
+        if(firstLaunch) {firstLaunch=false;startIntro()} else activateChat()
     }
     override fun onStop() {
         foreground=false;authorized=false
+        dismissIntro()
         floating?.dismiss()
         editor?.dismiss();editor=null
         if(locked) {content.visibility=View.INVISIBLE;pdf.closeDialogs()}

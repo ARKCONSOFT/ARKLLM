@@ -1,10 +1,10 @@
-# ARK ONE. 2.3.1 — Personal Intelligence
+# ARK ONE. 2.3.2 — Personal Intelligence
 
-Install the signed main build over 2.3.0. Version code 231. Keep existing app storage intact.
+Install the signed main build over 2.3.1. Version code 232. Keep existing app storage intact.
 
 Long-press a reply icon for its label. The pencil teaches a correction, the overlapping pages copy, the speaker reads aloud and the clockwise arrow continues the reply. The ⋮ button opens the floating menu.
 
-The app opens directly into chat or the existing unlock prompt. The N and dot turn green when Gemma loads. The header shows the active 2K or 4K context. Tap + for a new chat with a rotating local greeting.
+A two-second splash precedes chat or the existing unlock prompt. Tap ARK ONE. for model details. The yellow rings show microphone activity and generation. Tap the square to stop.
 
 Open ⋮ → Voice chat settings (6) or Personality settings (7). The default name is Emma. Name, characteristics, intelligence level and personality are stored locally. The levels change response instructions, with a shorter output budget in Quick mode. The model stays the same. Sales calculations and exact saved replies retain their own formatting.
 
