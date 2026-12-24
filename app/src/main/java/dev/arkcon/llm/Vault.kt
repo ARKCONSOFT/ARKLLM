@@ -10,6 +10,9 @@ import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
 
 data class Turn(val question:String="",val answer:String="")
+data class ChatSummary(val id:String,val title:String,val preview:String)
+fun chatLine(text:String?)=text.orEmpty().trim().replace(Regex("\\s+")," ").take(160)
+
 data class ThreadLog(val id:String=UUID.randomUUID().toString(),var title:String="",var pin:Boolean=false,
     var time:Long=System.currentTimeMillis(),var rows:List<Turn> = emptyList())
 data class Options(var profile:String="",var rules:String="",var mail:String="",var whatsapp:String="",
@@ -87,6 +90,12 @@ class CompatibleHistory(private val ctx:Context) {
     private fun selected()=prefs.getString("thread",if(encrypted) "" else "legacy").orEmpty()
     @Synchronized fun listChats():List<Pair<String,String>> = if(!encrypted) legacy.listChats()
         else vault.read().chats.sortedByDescending {it.time}.map {it.id to it.title}
+    @Synchronized fun summaries():List<ChatSummary> = if(!encrypted) legacy.summaries()
+        else vault.read().chats.sortedByDescending {it.time}.map {log->
+            val last=log.rows.lastOrNull()
+            ChatSummary(log.id,chatLine(log.title.ifBlank {log.rows.firstOrNull()?.question.orEmpty()}),
+                chatLine(last?.answer.orEmpty().ifBlank {last?.question.orEmpty()}))
+        }
     private fun read(id:String):List<Turn> = if(!encrypted) legacy.recent(id)
         else vault.read().chats.firstOrNull {it.id==id}?.rows?.takeLast(60).orEmpty()
     @Synchronized fun recent()=read(selected())
@@ -107,3 +116,4 @@ class CompatibleHistory(private val ctx:Context) {
         prefs.edit().putString("thread",log.id).apply()
     }
 }
+

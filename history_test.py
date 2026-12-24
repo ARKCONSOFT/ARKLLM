@@ -21,3 +21,12 @@ cur=db.execute("UPDATE turns SET a=? WHERE "+predicate,("extended","legacy","pre
 assert cur.rowcount==1 and recent("legacy")==[("previous","extended")]
 assert recent("new")[-1]==("64","മലയാളം")
 print("Continue updates only the selected thread")
+
+# v3 previews use the original question and latest response, newest active chat first.
+preview_sql=sql("SELECT original.thread")
+rows=db.execute(preview_sql).fetchall()
+assert rows==[('new','0','64','മലയാളം'),('legacy','previous','previous','extended')]
+db.execute(sql("INSERT INTO turns"),('legacy','New follow-up','updated reply'))
+assert db.execute(preview_sql).fetchall()[0]==('legacy','previous','New follow-up','updated reply')
+print("V3 history previews preserve first title and latest answer in activity order")
+

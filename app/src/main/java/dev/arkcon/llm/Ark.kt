@@ -23,6 +23,9 @@ class History(ctx:Context):SQLiteOpenHelper(ctx,"chat.db",null,1) {
     fun listChats()=readableDatabase.rawQuery("SELECT thread,q FROM turns WHERE id IN (SELECT MIN(id) FROM turns GROUP BY thread) ORDER BY id DESC",null).use {
         buildList {while(it.moveToNext()) add(it.getString(0) to it.getString(1).take(50))}
     }
+    fun summaries()=readableDatabase.rawQuery("SELECT original.thread,substr(original.q,1,150),substr(latest.q,1,180),substr(latest.a,1,180) FROM (SELECT thread,MIN(id) AS first_id,MAX(id) AS last_id FROM turns GROUP BY thread) ids JOIN turns original ON original.id=ids.first_id JOIN turns latest ON latest.id=ids.last_id ORDER BY latest.id DESC",null).use {
+        buildList {while(it.moveToNext()) add(ChatSummary(it.getString(0),chatLine(it.getString(1)),chatLine(it.getString(3).orEmpty().ifBlank {it.getString(2).orEmpty()})))}
+    }
     fun recent(id:String)=readableDatabase.rawQuery("SELECT q,a FROM turns WHERE thread=? ORDER BY id DESC LIMIT 60",arrayOf(id)).use {
         buildList { while(it.moveToNext()) add(Turn(it.getString(0),it.getString(1))) }.reversed()
     }
@@ -129,6 +132,7 @@ class Ark:Application() {
         if(pendingRelease) release()
     }
     suspend fun chats()=withContext(Dispatchers.IO){db.listChats()}
+    suspend fun chatSummaries()=withContext(Dispatchers.IO){db.summaries()}
     fun switchChat(id:String) {
         if(status.value.phase!="Ready") return
         status.value=State("Switching","Opening chat…")
@@ -244,3 +248,4 @@ class Ark:Application() {
     }
     override fun onLowMemory() { super.onLowMemory(); release() }
 }
+

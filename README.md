@@ -1,10 +1,18 @@
-# ARK ONE. 2.3.2 — Personal Intelligence
+# ARK ONE. 3.0.0 — Personal Intelligence
 
-Install the signed main build over 2.3.1. Version code 232. Keep existing app storage intact.
+Install the signed main build over 2.3.2. Version code 300. Keep the existing app data and local model intact; do not uninstall or reset storage.
+
+## Version 3
+- Persistent one-line assistant status with green (loaded/running), yellow (initializing or downloading), and red (not loaded or attention needed) indicators. The name follows Personality settings; tap the wordmark for technical model details.
+- A black right-side floating settings panel (Chat, Assistant and System), with a separate compact history view, local previews, fixed footer icons, back/close, and swipe-right dismissal. Tap outside to dismiss. The existing sales, memory, PDF, voice and correction tools are preserved.
+- Web Search is OFF on a fresh installation/update. Enable it in System settings to reveal the globe icon and open an explicit browser search. Search only sends the separate query entered into the search dialog on confirmation. Web results are viewed in the browser; they are not automatically inserted into Gemma prompts. Local model inference, histories, lessons and profiles do not use the search provider.
+- Start directly in chat or the existing unlock flow rather than playing an extra launch video. Model loading and the existing idle release and streaming optimizations remain in place. Actual startup, temperature and battery behavior depend on the device.
+- Check startup, local inference in airplane mode, status and renamed assistant, history reopening, settings, microphone/speaker, PDFs and signed in-place upgrade on both phone and tablet.
+
 
 Long-press a reply icon for its label. The pencil teaches a correction, the overlapping pages copy, the speaker reads aloud and the clockwise arrow continues the reply. The ⋮ button opens the floating menu.
 
-A two-second splash precedes chat or the existing unlock prompt. Tap ARK ONE. for model details. The yellow rings show microphone activity and generation. Tap the square to stop.
+Tap ARK ONE. for model details. The yellow rings show microphone activity and generation. Tap the square to stop.
 
 Open ⋮ → Voice chat settings (6) or Personality settings (7). The default name is Emma. Name, characteristics, intelligence level and personality are stored locally. The levels change response instructions, with a shorter output budget in Quick mode. The model stays the same. Sales calculations and exact saved replies retain their own formatting.
 
@@ -78,3 +86,4 @@ To compile and sign locally, configure ANDROID_HOME and private signing paths AR
 3. Verify logo rendering on phone/tablet and launcher masks.
 4. Download model, test normal prompt, /pdf prompt, stopping generation and offline voice in both languages.
 5. Verify chat history survives relaunch. This fresh package does not import the older application's model or chats.
+
