@@ -97,6 +97,7 @@ class Chat:Activity() {
         tool("☰","Chat history and plugins") {
             PopupMenu(this,header.getChildAt(header.childCount-1)).apply {
                 menu.add("Chat history").setOnMenuItemClickListener { history();true }
+                menu.add("Sales drafts").setOnMenuItemClickListener { salesExamples();true }
                 menu.add("Saved corrections").setOnMenuItemClickListener {learning.list();true}
                 menu.add("Speaker").apply {
                     isCheckable=true
@@ -147,6 +148,10 @@ class Chat:Activity() {
         }
         replyButton("Read aloud") {voice.readOnce(it.answer)}
         replyButton("Continue") {
+            if(Sales.draft(it.question)!=null) {
+                Toast.makeText(this,"Send a new request with the updated figures.",Toast.LENGTH_SHORT).show()
+                return@replyButton
+            }
             ark.send(it.question,resume=true) {answer->if(canPresentPdf()) voice.readTyped(answer)}
             bottom()
         }
@@ -269,6 +274,51 @@ class Chat:Activity() {
         if(input.text.isNotBlank()) {input.error="Send or clear your draft before switching chats.";return}
         ark.switchChat(id)
     }
+    private fun salesExamples() {
+        val choices=Sales.examples.entries.toList()
+        historyDialog=android.app.AlertDialog.Builder(this).setTitle("Sales drafts • AED")
+            .setItems(choices.map {it.key}.toTypedArray()) {_,index ->
+                val choice=choices[index]
+                val editor=EditText(this).apply {
+                    setText(choice.value)
+                    minLines=4
+                    maxLines=8
+                    setPadding(dp(20),dp(12),dp(20),dp(12))
+                }
+                val dialog=android.app.AlertDialog.Builder(this)
+                    .setTitle(choice.key)
+                    .setMessage("Replace the sample details. Preview checks the figures locally without saving them to chat.")
+                    .setView(editor)
+                    .setPositiveButton("Preview",null)
+                    .setNegativeButton("Cancel",null).show()
+                historyDialog=dialog
+                dialog.getButton(-1).setOnClickListener {
+                    val note=editor.text.toString().trim()
+                    if(note.toByteArray().size>1320) {
+                        editor.error="Use at most 1,320 UTF-8 bytes."
+                        return@setOnClickListener
+                    }
+                    val draft=Sales.draft(note)
+                    if(draft==null || draft.startsWith("Please check")) {
+                        editor.error=draft ?: "Keep the example wording and check the figures."
+                        return@setOnClickListener
+                    }
+                    val preview=android.app.AlertDialog.Builder(this).setTitle("Customer preview")
+                        .setMessage(draft)
+                        .setNegativeButton("Edit",null)
+                        .setPositiveButton("Copy") {_,_->
+                            getSystemService(android.content.ClipboardManager::class.java)
+                                .setPrimaryClip(android.content.ClipData.newPlainText("Customer draft",draft))
+                            dialog.dismiss()
+                            Toast.makeText(this,"Copied",Toast.LENGTH_SHORT).show()
+                        }.create()
+                    preview.setOnDismissListener { if(dialog.isShowing) historyDialog=dialog }
+                    salesPreview=preview
+                    preview.show()
+                }
+            }.setNegativeButton("Close",null).show()
+    }
+    private var salesPreview:android.app.AlertDialog?=null
     private fun history() {
         ui.launch {
             val items=try { ark.chats() } catch(e:Exception) {
@@ -438,6 +488,7 @@ class Chat:Activity() {
         foreground=false;authorized=false
         if(!splashDone) finishSplash()
         if(locked) {content.visibility=View.INVISIBLE;pdf.closeDialogs()}
+        salesPreview?.dismiss();salesPreview=null
         learning.close()
         historyDialog?.dismiss();historyDialog=null
         voice.leave()

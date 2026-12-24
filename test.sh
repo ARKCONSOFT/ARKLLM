@@ -2,9 +2,10 @@ set -e
 cd "$(dirname "$0")"
 python3 history_test.py
 cd build
-java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -cp "code.jar:$(echo deps/*.jar|tr ' ' ':')" ../WindowTest.kt ../BusinessTest.kt ../LearningTest.kt -d check.jar
+java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -cp "code.jar:$(echo deps/*.jar|tr ' ' ':')" ../WindowTest.kt ../BusinessTest.kt ../LearningTest.kt ../SalesTest.kt -d check.jar
 java -cp 'code.jar:check.jar:deps/*' dev.arkcon.llm.WindowTestKt
 java -cp 'code.jar:check.jar:deps/*' dev.arkcon.llm.BusinessTestKt
 java -cp "code.jar:check.jar:deps/*" dev.arkcon.llm.LearningTestKt
+java -cp "code.jar:check.jar:deps/*" dev.arkcon.llm.SalesTestKt
 java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -cp "$(echo deps/*.jar|tr ' ' ':')" ../app/src/main/java/dev/arkcon/llm/PdfCore.kt ../PdfCoreTest.kt -d pdfcheck.jar
 java -cp 'pdfcheck.jar:deps/*' dev.arkcon.llm.PdfCoreTestKt

@@ -1,6 +1,17 @@
-# ARK ONE. 2.1.0 — Personal Intelligence
+# ARK ONE. 2.2.0 — Personal Intelligence
 
-Install the signed main build over 2.0.1. Version code 210. Keep app storage intact.
+Install the signed GitHub main build over 2.1.0. Version code 220. Keep existing app storage intact.
+
+## Sales drafts
+Open ☰ → Sales drafts. Select an example, replace all sample details, then tap Preview. Edit returns to the notes and Copy places only the customer preview on the clipboard. This screen works without model generation and does not save the preview to chat. Regular chat entries, including internal costs in your prompt, remain in your local history.
+
+The same calculator handles recognized English notes in chat before saved answers or model generation. Use the examples as input patterns. For these cases, fixed wording protects the figures. To change them, send the complete revised request. A saved correction does not override the calculated result. General messages continue to use Gemma.
+
+- Single-item quotation in AED. Round the marked-up unit price to two decimals, multiply by quantity, then calculate VAT on the subtotal. Round half up. Customer output omits purchase cost and markup.
+- Deliveries. Separate the quantity already delivered from today’s delivery. This calculates a single update, without maintaining an order ledger.
+- Payment allocation. Start from the original outstanding amount or invoice total, subtract the listed payments and sales returns, and distinguish credit from an amount owed.
+- Revised prepaid price. Use a fully prepaid quantity at the old price. Limit the supplied quantity to the order, calculate remaining credit and the extra needed for the full order. For earlier partial deliveries use the Prepaid order form.
+- For different wording, multiple items, fees, partial advances or other currencies, review each figure manually. Unrecognized chat requests can still reach Gemma. The forms are under ☰ → Tools, memory & PDFs → Work tools & memory. Review all drafts before sharing.
 
 ## Teaching with typed messages
 Tap Teach under the latest reply. Replace the answer with your preferred text and save. Repeat the exact request in a new chat to retrieve it. Keep each request self-contained because a short follow-up like “send it” could mean different things later. Clear the answer field to save just a rule. Corrections leave old chat entries untouched.

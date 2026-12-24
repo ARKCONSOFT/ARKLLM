@@ -157,6 +157,11 @@ class Ark:Application() {
             var problem:Throwable?=null
             try {
                 withContext(Dispatchers.Default) {
+                    val calculated=Sales.draft(q)
+                    if(calculated!=null) {
+                        answer=if(resume) previous?.answer ?: calculated else calculated
+                        return@withContext
+                    }
                     val base=if(spokenLanguage==null) SYSTEM else "Answer in $spokenLanguage in 1-3 short spoken sentences. Use plain text."
                     val prefs=getSharedPreferences("work",MODE_PRIVATE)
                     val memory=memoryPrompt(prefs.getString("profile","").orEmpty(),prefs.getString("rules","").orEmpty())
@@ -178,7 +183,7 @@ class Ark:Application() {
                         val system=if(typed) Drafting.instructions(q,lessons,memory,base,style,budget)
                             else listOf(base+memory,base).first {it.toByteArray().size<=budget}
                         val limit=replyLimit(contextSize,(system+prompt).toByteArray().size,spokenLanguage!=null)
-                        val prior=window(if(isolated || extending) emptyList() else old,prompt,system,contextSize,limit)
+                        val prior=window(if(isolated || extending) emptyList() else old.filterNot { Sales.sensitive(it.question) },prompt,system,contextSize,limit)
                             .flatMap { listOf(Message.user(it.question),Message.model(it.answer)) }
                         val config=ConversationConfig(systemInstruction=Contents.of(system),initialMessages=prior,
                             samplerConfig=SamplerConfig(topK=40,topP=0.9,temperature=if(channel=="General") 0.7 else 0.25),maxOutputToken=limit)
