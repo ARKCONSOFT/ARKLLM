@@ -49,7 +49,7 @@ class Chat:Activity() {
     private lateinit var screen:FrameLayout
     private lateinit var pdf:PdfPlugin
     private lateinit var topic:TextView
-    private lateinit var compose:TextView
+    private lateinit var compose:ImageButton
     private var historyDialog:android.app.AlertDialog?=null
 
     private val locked by lazy { getSharedPreferences("gate",MODE_PRIVATE).getBoolean("lock",false) }
@@ -61,6 +61,66 @@ class Chat:Activity() {
     private var lastState:State?=null
     private var previous=listOf<Turn>()
     private var last:TextView?=null
+    private var floating:PopupWindow?=null
+    private fun iconButton(icon:String,name:String,click:()->Unit)=ImageButton(this).apply {
+        setImageResource(resources.getIdentifier("ic_"+icon,"drawable",packageName))
+        contentDescription=name
+        tooltipText=name
+        scaleType=ImageView.ScaleType.CENTER
+        setPadding(0,0,0,0)
+        imageTintList=android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_pressed),intArrayOf(android.R.attr.state_focused),intArrayOf()),
+            intArrayOf(accent,accent,muted))
+        background=android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x39dc143c),null,
+            GradientDrawable().apply {shape=GradientDrawable.OVAL;setColor(Color.WHITE)})
+        setOnClickListener {click()}
+    }
+
+    private fun showMenu(anchor:View) {
+        floating?.dismiss()
+        val items=column().apply {setPadding(dp(6),dp(6),dp(6),dp(6))}
+        val page=ScrollView(this).apply {addView(items)}
+        val frame=Rect()
+        anchor.getWindowVisibleDisplayFrame(frame)
+        val width=minOf(dp(280),maxOf(dp(160),frame.width()-dp(32)))
+        val panel=PopupWindow(page,width,ViewGroup.LayoutParams.WRAP_CONTENT,true).apply {
+            setBackgroundDrawable(box(Color.rgb(30,30,35)).apply {setStroke(dp(1),Color.rgb(54,54,62))})
+            elevation=dp(12).toFloat()
+            isOutsideTouchable=true
+            setOnDismissListener {floating=null}
+        }
+        fun row(name:String,enabled:Boolean=true,action:()->Unit) {
+            items.addView(label(name,16).apply {
+                isEnabled=enabled
+                alpha=if(enabled) 1f else .45f
+                gravity=Gravity.CENTER_VERTICAL
+                minimumHeight=dp(48)
+                setPadding(dp(14),dp(8),dp(14),dp(8))
+                isFocusable=enabled
+                setBackgroundResource(android.R.drawable.list_selector_background)
+                setOnClickListener {panel.dismiss();action()}
+            },-1,-2)
+        }
+        row("Chat history") {history()}
+        row("Sales drafts") {salesExamples()}
+        row("Saved corrections") {learning.list()}
+        row("Speaker   " + if(voice.readAloud) "On" else "Off") {voice.readAloud=!voice.readAloud}
+        row("Tools, memory & PDFs") {pdf.show()}
+        row("Voice chat settings",!voice.active) {voice.options()}
+        row("Personality settings",!voice.active && ark.status.value.phase!="Generating") {
+            editor=profileEditor(person) {
+                person=it
+                render(ark.status.value,ark.turns.value)
+            }
+        }
+        page.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED))
+        panel.height=minOf(page.measuredHeight,panel.getMaxAvailableHeight(anchor,dp(6)))
+        floating=panel
+        panel.showAsDropDown(anchor,0,dp(6),Gravity.END)
+    }
+
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         person=Persona.read(this)
@@ -98,40 +158,9 @@ class Chat:Activity() {
         }
         model.addView(progress,-1,dp(6))
         header.addView(model,LinearLayout.LayoutParams(0,-2,1f))
-        fun tool(icon:String,name:String,run:()->Unit)=label(icon,24).apply {
-            gravity=Gravity.CENTER;contentDescription=name
-            setOnClickListener { run() }
-            header.addView(this,dp(48),dp(48))
-        }
-        compose=tool("＋","New chat") { chooseChat(java.util.UUID.randomUUID().toString(),true) }
-        tool("☰","Chat history and plugins") {
-            PopupMenu(this,header.getChildAt(header.childCount-1)).apply {
-                menu.add("Chat history").setOnMenuItemClickListener { history();true }
-                menu.add("Sales drafts").setOnMenuItemClickListener { salesExamples();true }
-                menu.add("Saved corrections").setOnMenuItemClickListener {learning.list();true}
-                menu.add("Speaker").apply {
-                    isCheckable=true
-                    isChecked=voice.readAloud
-                    setOnMenuItemClickListener { voice.readAloud=!voice.readAloud;true }
-                }
-                menu.add("Tools, memory & PDFs").setOnMenuItemClickListener { pdf.show();true }
-                menu.add("Voice chat settings").apply {
-                    isEnabled=!voice.active
-                    setOnMenuItemClickListener {voice.options();true}
-                }
-                menu.add("Personality settings").apply {
-                    isEnabled=!voice.active && ark.status.value.phase!="Generating"
-                    setOnMenuItemClickListener {
-                        editor=profileEditor(person) {
-                            person=it
-                            render(ark.status.value,ark.turns.value)
-                        }
-                        true
-                    }
-                }
-                show()
-            }
-        }
+        compose=iconButton("new","New chat") {chooseChat(java.util.UUID.randomUUID().toString(),true)}
+        header.addView(compose,dp(48),dp(48))
+        header.addView(iconButton("more","Menu") {showMenu(header.getChildAt(header.childCount-1))},dp(48),dp(48))
         root.addView(header)
         val divider=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         fun rule()=divider.addView(View(this).apply {background=GradientDrawable(
@@ -158,22 +187,19 @@ class Chat:Activity() {
             gravity=Gravity.END
             visibility=View.GONE
         }
-        fun replyButton(title:String,block:(Turn)->Unit) {
-            replyActions.addView(Button(this).apply {
-                text=title;isAllCaps=false;setTextColor(muted);setBackgroundResource(android.R.drawable.list_selector_background);elevation=0f
-                setOnClickListener {
-                    if(!voice.active && ark.status.value.phase=="Ready") ark.turns.value.lastOrNull()?.let(block)
-                }
-            })
+        fun replyButton(title:String,icon:String,block:(Turn)->Unit) {
+            replyActions.addView(iconButton(icon,title) {
+                if(!voice.active && ark.status.value.phase=="Ready") ark.turns.value.lastOrNull()?.let(block)
+            },dp(48),dp(48))
         }
-        replyButton("Teach") { learning.edit(it) }
-        replyButton("Copy") {
+        replyButton("Teach","teach") { learning.edit(it) }
+        replyButton("Copy","copy") {
             getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("ARK ONE.",it.answer))
             if(Build.VERSION.SDK_INT<33) Toast.makeText(this,"Copied",Toast.LENGTH_SHORT).show()
         }
-        replyButton("Read aloud") {voice.readOnce(it.answer)}
-        replyButton("Continue") {
+        replyButton("Read aloud","speaker") {voice.readOnce(it.answer)}
+        replyButton("Continue","continue") {
             if(Sales.draft(it.question)!=null) {
                 Toast.makeText(this,"Send a new request with the updated figures.",Toast.LENGTH_SHORT).show()
                 return@replyButton
@@ -434,17 +460,25 @@ class Chat:Activity() {
         replyActions.visibility=if(s.phase=="Ready" && !voice.active && !t.lastOrNull()?.answer.isNullOrBlank()) View.VISIBLE else View.GONE
         if(t==previous) return
         val follow=!scroll.canScrollVertically(1) || previous.isEmpty() || t.size>previous.size
-        // Each turn owns two views. Reuse the unchanged prefix, even at the history cap.
+        // Each turn owns a leading divider, question and reply. Reuse the unchanged prefix, even at the history cap.
         val shifted=t.size==60 && previous.size==60 && t.first()===previous[1]
         val prior=if(shifted) previous.subList(1,previous.size) else previous
-        if(shifted) messages.removeViews(0,2)
+        if(shifted) {
+            messages.removeViews(0,3)
+            messages.getChildAt(0).visibility=View.GONE
+        }
         var kept=0
         while(kept<minOf(prior.size,t.size) && (prior[kept]==t[kept] ||
             (kept==t.lastIndex && prior[kept].question==t[kept].question))) kept++
-        if(messages.childCount>kept*2) messages.removeViews(kept*2,messages.childCount-kept*2)
-        last=if(kept>0) messages.getChildAt(kept*2-1) as TextView else null
+        if(messages.childCount>kept*3) messages.removeViews(kept*3,messages.childCount-kept*3)
+        last=if(kept>0) messages.getChildAt(kept*3-1) as TextView else null
         for(index in kept until t.size) {
                 val turn=t[index]
+                messages.addView(View(this).apply {
+                    visibility=if(index==0) View.GONE else View.VISIBLE
+                    background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(Color.TRANSPARENT,Color.rgb(108,108,115),Color.TRANSPARENT))
+                },LinearLayout.LayoutParams(-1,maxOf(1,dp(1))).apply {bottomMargin=dp(6)})
                 messages.addView(label(turn.question,16).apply {
                     setTextIsSelectable(true);background=box(Color.rgb(38,36,43));setPadding(dp(15),dp(12),dp(15),dp(12))
                 },LinearLayout.LayoutParams(-2,-2).apply { gravity=Gravity.END;leftMargin=dp(if(resources.configuration.screenWidthDp>=640) 110 else 30);topMargin=dp(12) })
@@ -489,6 +523,7 @@ class Chat:Activity() {
     }
     override fun onStop() {
         foreground=false;authorized=false
+        floating?.dismiss()
         editor?.dismiss();editor=null
         if(locked) {content.visibility=View.INVISIBLE;pdf.closeDialogs()}
         salesPreview?.dismiss();salesPreview=null
