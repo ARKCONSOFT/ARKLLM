@@ -60,9 +60,9 @@ cp -R ../app/src/main/res release-res
 rm -f release-res/drawable-nodpi/ark_{splash,wordmark}.png
 rm -f release-res/raw/ark_splash.mp4
 aapt2 compile --dir release-res -o res.zip
-aapt2 link -I "$android" --manifest AndroidManifest.xml --min-sdk-version 31 --target-sdk-version 36 --version-code 500 --version-name 5.0.0 -0 mp4 -o raw.apk res.zip
+aapt2 link -I "$android" --manifest AndroidManifest.xml --min-sdk-version 31 --target-sdk-version 36 --version-code 510 --version-name 5.1.0 -0 mp4 -o raw.apk res.zip
 (cd bundle && zip -qr ../raw.apk .)
-zipalign -f -p 4 raw.apk ARK-ONE-5.0.0-unsigned.apk
+zipalign -f -p 4 raw.apk ARK-ONE-5.1.0-unsigned.apk
 if [[ -n "${ARK_KEYSTORE:-}" && -n "${ARK_KEYPASS_FILE:-}" ]]; then
     bash ../sign-release.sh
 else

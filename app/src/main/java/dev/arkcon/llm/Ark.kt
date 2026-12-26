@@ -327,8 +327,9 @@ class Ark:Application() {
                     val channel=if(typed) Drafting.scope(q) else "General"
                     val saved=if(typed && !resume) Drafting.exact(q,lessons) ?:
                         Drafting.template(q)?.takeUnless { lessons.any {it.scope==channel && it.rule.isNotBlank()} } else null
-                    if(saved!=null) {
-                        answer=saved
+                    val safeSaved=if(saved!=null && channel!="General") Drafting.finalizeDraft(saved,channel) else saved
+                    if(safeSaved!=null) {
+                        answer=safeSaved
                         return@withContext
                     }
                     var retry=false
@@ -338,11 +339,8 @@ class Ark:Application() {
                         val prompt=if(extending) continuation(q,answer) else q
                         val style=if(spokenLanguage==null) " Finish your last sentence." else ""
                         val budget=contextSize-608-prompt.toByteArray().size
-                        val personalized=persona.instruction(base,budget)
                         val general=channel=="General"
-                        val header=if(retry || !typed) personalized else Drafting.instructions(q,lessons,"",personalized,style,budget)
-                        val memory=if(general && !isolated) notes.context(q,budget-header.toByteArray().size) else ""
-                        val system=header+memory
+                        val system=Drafting.systemPrompt(q,persona,notes,lessons,base,style,budget,typed,isolated,retry)
                         val limit=outputLimit(replyLimit(contextSize,(system+prompt).toByteArray().size,spokenLanguage!=null))
                             .let { if(persona.level==0 && channel=="General" && !isolated) minOf(it,384) else it }
                         val prior=window(if(isolated || extending || retry) emptyList() else old.filterNot { Memory.payload(it.question)!=null || it.question.equals("/memory",true) || Sales.sensitive(it.question) || ReplyGuard.invalid(it.question,it.answer) },prompt,system,contextSize,limit)
@@ -373,7 +371,9 @@ class Ark:Application() {
                             if(!rejected || stopped) throw t
                         }
                         if(stopped) break
-                        if(rejected || ReplyGuard.looping(part.toString()) || ReplyGuard.invalid(q,part.toString(),spokenLanguage)) {
+                        val raw=part.toString()
+                        val cleaned=if(!general && !extending) Drafting.finalizeDraft(raw,channel) else raw
+                        if(rejected || ReplyGuard.looping(raw) || ReplyGuard.invalid(q,raw,spokenLanguage) || cleaned==null) {
                             turns.value=old+Turn(q,before,displayPersona)
                             if(retry) {
                                 if(extending && !resume) break
@@ -382,9 +382,8 @@ class Ark:Application() {
                             retry=true
                             continue
                         }
-                        answer=appendReply(before,part.toString())
-                        if(channel=="WhatsApp" && !extending) answer=Drafting.clean(answer)
-                        if(performance!=PerformanceMode.ADVANCED || retry || extending || stopped || spokenLanguage!=null || !probablyCut(answer,events,limit)) break
+                        answer=appendReply(before,cleaned)
+                        if(!general || performance!=PerformanceMode.ADVANCED || retry || extending || stopped || spokenLanguage!=null || !probablyCut(answer,events,limit)) break
                     }
                 }
             } catch(t:Throwable) { if(!stopped) problem=t }

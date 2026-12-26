@@ -1,5 +1,9 @@
-# ARK ONE. 5.0.0 — Personal Intelligence
-Upgrade in place from 4.2.x with the existing package and release certificate.
+# ARK ONE. 5.1.0 — Personal Intelligence
+Upgrade in place from 5.0.0 with the same package and persistent release certificate; do not clear app data.
+- Normal arithmetic and information questions do not activate customer quotation templates just because they contain prices.
+- EC mode is activated by explicit drafting requests, not questions about EC rules. Saved assistant directives are included in drafting prompts. Unknown-name salutations are cleaned and other unfilled placeholders trigger a retry rather than a ready-to-send message.
+- Distinct user profile and assistant rule sections and a reserved context budget protect identity facts. Explicit supported memory-verification queries read saved facts and rules directly; unspecified data is marked as not saved.
+- Existing preferences, personality, chats and model files are retained without a migration or reset. On-device restart and inference checks remain required.
 - The three-line button opens a full-height 80%-wide right drawer. New chat and compact history are directly accessible; the three footer icons open nested 80%-wide Model Settings, App Settings, and About. Center-Fade Dividers separate groups and glow beneath the composer during model activity.
 - Two independent local personality profiles; slot 1 retains the user's saved name, traits, level and tone. New slots default to ONE., with the N and period in red. Saved messages retain the personality name when known; old messages without a stored name show the currently selected name.
 - Gemma 4 E2B (LiteRT-LM), LFM2.5 1.2B Uncensored (GGUF), and Llama 3.2 3B Uncensored (GGUF). Previously installed model files remain on disk; earlier selections fall back to Gemma. Model downloads are opt-in, resumable and SHA-256 checked, and inference remains local. Models are third-party community checkpoints whose behavior and language quality vary.

@@ -110,12 +110,19 @@ object Sales {
         val sal=salutation.find(text)
         val name=sal?.groupValues?.get(1).orEmpty()
         val s=text.drop(sal?.value?.length ?: 0)
+        // Customer-facing calculators are opt-in: a named structured sales note,
+        // explicit quotation request or actual drafting command. Price words alone
+        // must never turn an ordinary question into a quotation.
+        val channel=Drafting.scope(request)
+        val explicitQuote=re("""^(?:(?:please|customer)\s+)*(?:(?:create|prepare|make|generate|draft|send|give)\s+(?:a\s+)?(?:customer\s+)?)?(?:quote|quotation)\b""").containsMatchIn(text)
+        if(channel=="General" && !explicitQuote &&
+            (sal==null || re("""\b(?:how (?:many|much)|what (?:is|are)|can you calculate|calculate)\b""").containsMatchIn(s))) return null
         fun has(pattern:String)=re(pattern).containsMatchIn(s)
         val kind=when {
             has("""\badvance\b""") && has("""\b(?:new|revised|old) price\b""") -> "Prepaid order"
             has("""\b(?:outstanding|invoices?)\b""") && has("""\b(?:received|paid|sales? returns?|payment AED)\b""") && has("""\d""") -> "Statement of account"
             has("""\border(?:ed)?\b""") && has("""\bdelivered\b""") && has("""\d""") -> "Partial delivery"
-            sensitive(s) && (has("""\d""") || quotation.containsMatchIn(s) || has("""\b(?:EC mode|customer|WhatsApp)\b""")) -> "Quotation"
+            (explicitQuote || quotation.containsMatchIn(s) || secret.containsMatchIn(s) || sal!=null) && sensitive(s) && (has("""\d""") || quotation.containsMatchIn(s) || has("""\b(?:EC mode|customer|WhatsApp)\b""")) -> "Quotation"
             else -> return null
         }
         return try {
