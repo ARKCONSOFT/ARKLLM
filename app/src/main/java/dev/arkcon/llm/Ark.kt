@@ -218,15 +218,21 @@ class Ark:Application() {
             var problem:Throwable?=null
             try {
                 withContext(Dispatchers.Default) {
+                    val persona=Persona.read(this@Ark)
+                    val prefs=getSharedPreferences("work",MODE_PRIVATE)
+                    if(!isolated && !resume) {
+                        val local=if(spokenLanguage==null) Memory.handle(prefs,q,persona.name)
+                            else Memory.read(prefs).recall(q,persona.name)
+                        if(local!=null) { answer=local; return@withContext }
+                    }
+                    if(resume && (Memory.payload(q)!=null || Memory.read(prefs).recall(q,persona.name)!=null)) return@withContext
                     val calculated=Sales.draft(q)
                     if(calculated!=null) {
                         answer=if(resume) previous?.answer ?: calculated else calculated
                         return@withContext
                     }
-                    val persona=Persona.read(this@Ark)
                     val base=if(spokenLanguage==null) (if(ReplyGuard.english(q)) "Reply in English unless another language is requested. Answer directly." else SYSTEM) else "Answer in $spokenLanguage in 1-3 short spoken sentences. Use plain text."
-                    val prefs=getSharedPreferences("work",MODE_PRIVATE)
-                    val memory=memoryPrompt(prefs.getString("profile","").orEmpty(),prefs.getString("rules","").orEmpty())
+                    val notes=if(isolated) Notes() else Memory.read(prefs)
                     val typed=spokenLanguage==null && !isolated
                     val lessons=if(typed) Learning.read(this@Ark) else emptyList()
                     val channel=if(typed) Drafting.scope(q) else "General"
@@ -244,11 +250,13 @@ class Ark:Application() {
                         val style=if(spokenLanguage==null) " Finish your last sentence." else ""
                         val budget=contextSize-608-prompt.toByteArray().size
                         val personalized=persona.instruction(base,budget)
-                        val system=if(retry) base else if(typed) Drafting.instructions(q,lessons,memory,personalized,style,budget)
-                            else listOf(personalized+memory,personalized,base).first {it.toByteArray().size<=budget}
+                        val general=channel=="General"
+                        val header=if(retry || !typed) personalized else Drafting.instructions(q,lessons,"",personalized,style,budget)
+                        val memory=if(general && !isolated) notes.context(q,budget-header.toByteArray().size) else ""
+                        val system=header+memory
                         val limit=replyLimit(contextSize,(system+prompt).toByteArray().size,spokenLanguage!=null)
                             .let { if(persona.level==0 && channel=="General" && !isolated) minOf(it,384) else it }
-                        val prior=window(if(isolated || extending || retry) emptyList() else old.filterNot { Sales.sensitive(it.question) || ReplyGuard.invalid(it.question,it.answer) },prompt,system,contextSize,limit)
+                        val prior=window(if(isolated || extending || retry) emptyList() else old.filterNot { Memory.payload(it.question)!=null || it.question.equals("/memory",true) || Sales.sensitive(it.question) || ReplyGuard.invalid(it.question,it.answer) },prompt,system,contextSize,limit)
                             .flatMap { listOf(Message.user(it.question),Message.model(it.answer)) }
                         val config=ConversationConfig(systemInstruction=Contents.of(system),initialMessages=prior,
                             samplerConfig=SamplerConfig(topK=40,topP=0.9,temperature=if(channel=="General" && !retry) 0.45 else 0.25),maxOutputToken=limit)

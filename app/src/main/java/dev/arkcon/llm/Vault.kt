@@ -98,6 +98,13 @@ class CompatibleHistory(private val ctx:Context) {
         }
     private fun read(id:String):List<Turn> = if(!encrypted) legacy.recent(id)
         else vault.read().chats.firstOrNull {it.id==id}?.rows?.takeLast(60).orEmpty()
+    @Synchronized fun trainingMessages():List<String> {
+        val rows=if(encrypted) vault.read().chats.sortedBy { it.time }.flatMap {it.rows}.takeLast(500).map {it.question}
+            else legacy.readableDatabase.rawQuery("SELECT q FROM turns ORDER BY id DESC LIMIT 500",null).use { c ->
+                buildList { while(c.moveToNext()) add(c.getString(0).orEmpty()) }.asReversed()
+            }
+        return rows.filter {Memory.payload(it)!=null}.distinct()
+    }
     @Synchronized fun recent()=read(selected())
     @Synchronized fun select(id:String):List<Turn> {
         val rows=read(id)

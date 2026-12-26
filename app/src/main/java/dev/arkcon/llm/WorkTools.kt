@@ -3,6 +3,7 @@ package dev.arkcon.llm
 import android.app.AlertDialog
 import android.content.*
 import android.widget.*
+import kotlinx.coroutines.*
 
 fun memoryPrompt(profile:String,rules:String):String {
     if(profile.isBlank() && rules.isBlank()) return ""
@@ -23,11 +24,12 @@ class WorkTools(private val chat:Chat,private val pdf:PdfPlugin) {
         close()
         val form=Business.forms[i]
         val memory=i==8
-        val values=previous ?: if(memory) listOf("profile","rules").map {prefs.getString(it,"").orEmpty()} else form.defaults
+        val original=Memory.read(prefs)
+        val values=previous ?: if(memory) listOf(original.profile,original.rules) else form.defaults
         val pad=(20*chat.resources.displayMetrics.density).toInt()
         val box=LinearLayout(chat).apply {orientation=LinearLayout.VERTICAL;setPadding(pad,0,pad,pad)}
         fun note(s:String) { box.addView(TextView(chat).apply {text=s;setPadding(0,pad/2,0,0)}) }
-        if(memory) note("Saved on this device. Up to 768 UTF-8 bytes including labels. Shorter prompts leave more room for memory. Clear both fields and save to forget.")
+        if(memory) note("Shared across models. Type /remember or /rule followed by text in chat. Edit or remove entries below, then save. Each field holds 12,000 characters. Chat history stays separate.")
         if(i==7) note("Matching names and units are combined. Lines without a recognised quantity and unit stay intact for review.")
         val fields=form.labels.mapIndexed {j,label->
             note(label)
@@ -39,6 +41,33 @@ class WorkTools(private val chat:Chat,private val pdf:PdfPlugin) {
                 box.addView(this,-1,-2)
             }
         }
+        if(memory) box.addView(Button(chat).apply {
+            text="Review earlier memory requests"
+            setOnClickListener {
+                val current=dialog
+                isEnabled=false
+                CoroutineScope(Dispatchers.Main).launch {
+                    val result=runCatching { withContext(Dispatchers.IO) { CompatibleHistory(chat).trainingMessages() } }
+                    if(current!==dialog || chat.isDestroyed || chat.isFinishing) return@launch
+                    isEnabled=true
+                    val start=Notes(fields[0].text.toString(),fields[1].text.toString())
+                    val pending=result.getOrNull().orEmpty().filter {start.append(it)!=start}
+                    if(pending.isEmpty()) {
+                        Toast.makeText(chat,if(result.isFailure) "Could not read history." else "No new memory requests found in recent chats.",Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    val selected=BooleanArray(pending.size)
+                    AlertDialog.Builder(chat).setTitle("Select requests to import")
+                        .setMultiChoiceItems(pending.map { Memory.payload(it).orEmpty().take(120) }.toTypedArray(),selected) { _,i,on->selected[i]=on }
+                        .setNegativeButton("Cancel",null).setPositiveButton("Review") { _,_ ->
+                            val next=pending.filterIndexed {i,_->selected[i]}.fold(start) {n,q->n.append(q)}
+                            fields[0].setText(next.profile)
+                            fields[1].setText(next.rules)
+                            Toast.makeText(chat,"Review the fields and tap Save to confirm.",Toast.LENGTH_LONG).show()
+                        }.show()
+                }
+            }
+        })
         val d=AlertDialog.Builder(chat).setTitle(form.name).setView(ScrollView(chat).apply {addView(box)})
             .setNegativeButton("Cancel",null).setPositiveButton(if(memory) "Save" else "Run",null).show()
         dialog=d
@@ -47,8 +76,7 @@ class WorkTools(private val chat:Chat,private val pdf:PdfPlugin) {
             if(input.any {it.length>12000}) {Toast.makeText(chat,"Limit each field to 12000 characters.",Toast.LENGTH_LONG).show();return@setOnClickListener}
             try {
                 if(memory) {
-                    require(memoryPrompt(input[0],input[1]).toByteArray().size<=768) {"Shorten the profile or rules."}
-                    prefs.edit().putString("profile",input[0]).putString("rules",input[1]).apply()
+                    check(Memory.write(prefs,original,Notes(input[0],input[1]))) {"Save failed. Reopen memory and check storage."}
                     close()
                     Toast.makeText(chat,"Memory saved",Toast.LENGTH_SHORT).show()
                 } else {

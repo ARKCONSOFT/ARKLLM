@@ -14,19 +14,19 @@ fun Chat.profileEditor(p:Persona,onSave:(Persona)->Unit):AlertDialog {
     fun field(title:String,value:String,max:Int):EditText {
         label(title)
         return EditText(this).apply {
-            hint=title;setSingleLine();filters=arrayOf(InputFilter.LengthFilter(max));setText(value)
+            hint=title;setSingleLine(max==24);if(max>24) maxLines=5;filters=arrayOf(InputFilter.LengthFilter(max));setText(value)
             panel.addView(this,-1,-2)
         }
     }
     val name=field("Name",p.name,24)
-    val traits=field("Characteristics",p.traits,100)
+    val traits=field("Characteristics",p.traits,500)
     label("Intelligence level")
     val level=Spinner(this).apply {
         adapter=ArrayAdapter(this@profileEditor,android.R.layout.simple_spinner_dropdown_item,Persona.levels)
         setSelection(p.level);panel.addView(this,-1,pad*3)
     }
     label("Changes response depth on the same local model.")
-    val tone=field("Personality",p.tone,100)
+    val tone=field("Personality",p.tone,1320)
     val dialog=AlertDialog.Builder(this).setTitle("Personality settings")
         .setView(ScrollView(this).apply {addView(panel)}).setNegativeButton("Cancel",null)
         .setPositiveButton("Save",null).create()

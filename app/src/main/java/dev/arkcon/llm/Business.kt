@@ -93,7 +93,7 @@ object Business {
         WorkForm("Statement of account",listOf("Invoices • one amount per line","Payments • one per line","Sales returns • one per line"),listOf("","0","0")),
         WorkForm("Prepaid order",listOf("Quantity prepaid","Original unit price","Quantity delivered at original price","New unit price")),
         WorkForm("Material list",listOf("One per line • e.g. UPVC glue 500ml 3 tins")),
-        WorkForm("Memory & rules",listOf("Your profile","Instructions for Gemma")),
+        WorkForm("Memory & rules",listOf("Your profile","Assistant rules")),
         WorkForm("Partial delivery",listOf("Quantity ordered","Previously delivered","Delivered today"))
     )
     fun run(tool:Int,fields:List<String>):String {
