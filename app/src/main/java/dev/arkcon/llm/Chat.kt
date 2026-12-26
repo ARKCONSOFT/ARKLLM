@@ -634,16 +634,17 @@ class Chat:Activity() {
             for(i in listOf(5,7)) setSpan(android.text.style.ForegroundColorSpan(lamp),i,i+1,33)
         }
         input.hint="Message ${person.name}"
+        val modelName=ark.selected.title
         val stateText=when {
-            voice.active -> "${person.name} is ${if(voice.phase.startsWith("Listening")) "listening" else "running"}"
-            s.phase=="Generating" -> "${person.name} is running"
-            s.phase=="Switching" -> "${person.name} is opening chat"
-            s.phase=="Ready" -> "${person.name} is loaded"
-            s.phase=="Loading" || s.phase=="Checking" -> "${person.name} is loading"
-            s.phase=="Download" -> "${person.name} is downloading"
-            s.phase=="Closing" -> "${person.name} is pausing"
-            s.phase=="Retry" -> "${person.name} needs attention"
-            else -> "${person.name} is not loaded"
+            voice.active -> "$modelName is ${if(voice.phase.startsWith("Listening")) "listening" else "running"}"
+            s.phase=="Generating" -> "$modelName is running"
+            s.phase=="Switching" -> "$modelName is opening chat"
+            s.phase=="Ready" -> "$modelName loaded"
+            s.phase=="Loading" || s.phase=="Checking" -> "$modelName is loading"
+            s.phase=="Download" -> "$modelName is downloading"
+            s.phase=="Closing" -> "$modelName is pausing"
+            s.phase=="Retry" -> "$modelName needs attention"
+            else -> "$modelName is not loaded"
         }
         status.text=android.text.SpannableString("●  "+stateText).apply {
             setSpan(android.text.style.ForegroundColorSpan(lamp),0,1,33)

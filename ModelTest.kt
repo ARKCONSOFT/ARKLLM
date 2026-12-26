@@ -2,7 +2,10 @@ package dev.arkcon.llm
 fun main() {
     check(LocalModel.restore(null).filename=="gemma.litertlm")
     check(LocalModel.restore("missing")==LocalModel.GEMMA)
-    check(LocalModel.entries.map {it.filename}.distinct().size==2)
+    check(LocalModel.entries.map {it.filename}.distinct().size==3)
+    check(LocalModel.entries.map {it.title}==listOf("Gemma 4 E2B","SmolLM3 3B","Phi-4 Mini Instruct"))
+    check(LocalModel.restore("qwen3-06b")==LocalModel.GEMMA)
+    check(LocalModel.PHI.bytes>Int.MAX_VALUE)
     for(m in LocalModel.entries) {
         check(LocalModel.restore(m.key)==m)
         check(m.digest.matches(Regex("[0-9a-f]{64}")))
