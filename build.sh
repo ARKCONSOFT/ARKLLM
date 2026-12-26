@@ -24,7 +24,7 @@ fetch() {
         mv "$2.tmp" "$2"
     fi
 }
-for spec in org/jetbrains/kotlin/kotlin-{stdlib,reflect,compiler-embeddable}/2.4.0 org/jetbrains/kotlinx/kotlinx-coroutines-{android,core-jvm}/1.11.0 com/google/code/gson/gson/2.14.0 org/jetbrains/annotations/24.2.0; do
+for spec in org/jetbrains/kotlin/kotlin-{stdlib,reflect,compiler-embeddable}/2.4.0 org/jetbrains/kotlinx/kotlinx-coroutines-{android,core-jvm}/1.11.0 com/google/code/gson/gson/2.14.0 org/jetbrains/annotations/24.1.0; do
     name=$(basename "$(dirname "$spec")")-${spec##*/}.jar
     out=deps/$name
     if [[ $name == kotlin-compiler* ]]; then out=compiler.jar; fi
