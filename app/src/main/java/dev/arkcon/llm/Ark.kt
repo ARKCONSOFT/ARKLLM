@@ -2,39 +2,11 @@ package dev.arkcon.llm
 
 import android.app.*
 import android.content.*
-import android.database.sqlite.*
 import com.google.ai.edge.litertlm.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 data class State(val phase:String,val line:String,val percent:Int=-1)
-class History(ctx:Context):SQLiteOpenHelper(ctx,"chat.db",null,1) {
-    override fun onCreate(db:SQLiteDatabase) = db.execSQL("CREATE TABLE turns(id INTEGER PRIMARY KEY, q TEXT, a TEXT)")
-    override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int) {}
-    fun extend(id:String,old:Turn,t:Turn) {
-        val values=ContentValues().apply {put("a",t.answer);put("updated_at",System.currentTimeMillis());put("personality",t.personality.orEmpty())}
-        check(writableDatabase.update("turns",values,"id=(SELECT MAX(id) FROM turns WHERE thread=?) AND q=? AND a=?",arrayOf(id,old.question,old.answer))==1)
-    }
-    override fun onOpen(db:SQLiteDatabase) {
-        super.onOpen(db)
-        val needsColumn=db.rawQuery("SELECT * FROM turns LIMIT 0",null).use {it.getColumnIndex("thread")<0}
-        if(needsColumn) db.execSQL("ALTER TABLE turns ADD COLUMN thread TEXT NOT NULL DEFAULT 'legacy'")
-        db.execSQL("CREATE INDEX IF NOT EXISTS turns_thread_id ON turns(thread,id)")
-        val cols=db.rawQuery("SELECT * FROM turns LIMIT 0",null).use {c->c.columnNames.toSet()}
-        if("personality" !in cols) db.execSQL("ALTER TABLE turns ADD COLUMN personality TEXT NOT NULL DEFAULT ''")
-        if("updated_at" !in cols) db.execSQL("ALTER TABLE turns ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
-    }
-    fun listChats()=readableDatabase.rawQuery("SELECT thread,q FROM turns WHERE id IN (SELECT MIN(id) FROM turns GROUP BY thread) ORDER BY id DESC",null).use {
-        buildList {while(it.moveToNext()) add(it.getString(0) to it.getString(1).take(50))}
-    }
-    fun summaries()=readableDatabase.rawQuery("SELECT original.thread,substr(original.q,1,150),substr(latest.q,1,180),substr(latest.a,1,180),latest.updated_at FROM (SELECT thread,MIN(id) AS first_id,MAX(id) AS last_id FROM turns GROUP BY thread) ids JOIN turns original ON original.id=ids.first_id JOIN turns latest ON latest.id=ids.last_id ORDER BY latest.updated_at DESC,latest.id DESC",null).use {
-        buildList {while(it.moveToNext()) add(ChatSummary(it.getString(0),chatLine(it.getString(1)),chatLine(it.getString(3).orEmpty().ifBlank {it.getString(2).orEmpty()}),it.getLong(4)))}
-    }
-    fun recent(id:String)=readableDatabase.rawQuery("SELECT q,a,personality FROM turns WHERE thread=? ORDER BY id DESC LIMIT 60",arrayOf(id)).use {
-        buildList { while(it.moveToNext()) add(Turn(it.getString(0),it.getString(1),it.getString(2).orEmpty())) }.reversed()
-    }
-    fun save(id:String,t:Turn)=writableDatabase.execSQL("INSERT INTO turns(thread,q,a,personality,updated_at) VALUES(?,?,?,?,?)",arrayOf<Any>(id,t.question,t.answer,t.personality.orEmpty(),System.currentTimeMillis()))
-}
 const val SYSTEM="You are a helpful local assistant. Answer clearly in the user's language."
 // UTF-8 bytes conservatively budget text tokens, plus room for role markers.
 fun window(history:List<Turn>,q:String,instruction:String=SYSTEM,context:Int=2048,output:Int=512):List<Turn> {

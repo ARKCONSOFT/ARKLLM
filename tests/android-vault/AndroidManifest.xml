@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.arkcon.llm.vaulttest">
+    <application android:label="ARK Vault migration test" android:debuggable="true" android:allowBackup="false" android:usesCleartextTraffic="false"/>
+    <instrumentation android:name="dev.arkcon.llm.VaultDeviceTest" android:targetPackage="dev.arkcon.llm.vaulttest" android:functionalTest="true"/>
+</manifest>

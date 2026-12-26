@@ -7,14 +7,18 @@ import com.google.gson.Gson
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.*
-import javax.crypto.spec.GCMParameterSpec
 
 data class Turn(val question:String="",val answer:String="",val personality:String?="")
 data class ChatSummary(val id:String,val title:String,val preview:String,val time:Long=0L)
 fun chatLine(text:String?)=text.orEmpty().trim().replace(Regex("\\s+")," ").take(160)
 
+// Added within the encrypted JSON; old v2 books do not have row metadata.
+data class TurnStamp(val rowId:Long?=null,val updatedAt:Long=0L)
 data class ThreadLog(val id:String=UUID.randomUUID().toString(),var title:String="",var pin:Boolean=false,
-    var time:Long=System.currentTimeMillis(),var rows:List<Turn> = emptyList())
+    var time:Long=System.currentTimeMillis(),var rows:List<Turn> = emptyList(),
+    var stamps:List<TurnStamp>? = emptyList()) {
+    fun stamp(index:Int)=stamps.orEmpty().getOrNull(index) ?: TurnStamp()
+}
 data class Options(var profile:String="",var rules:String="",var mail:String="",var whatsapp:String="",
     var notes:MutableList<String> = mutableListOf(),var custom:MutableMap<String,String> = linkedMapOf(),
     var mode:String="General",var temp:Double=.7,var k:Int=40,var p:Double=.9,var context:Int=4096,
@@ -22,46 +26,123 @@ data class Options(var profile:String="",var rules:String="",var mail:String="",
     var auto:Boolean=false,var speed:Float=1f,var lang:String="English",var ec:Boolean=false,
     var offline:Boolean=false,var selected:String="",var vision:Boolean=false,var stats:Boolean=true)
 data class Book(var prefs:Options=Options(),var chats:MutableList<ThreadLog> = mutableListOf(),var current:String="")
-class Vault(ctx:Context):SQLiteOpenHelper(ctx,"chat.db",null,2) {
-    private val key by lazy {
+
+// Configure journal and durability through Android's connection-pool API before opening.
+internal fun vaultOpenParams()=SQLiteDatabase.OpenParams.Builder()
+    .setJournalMode("DELETE").setSynchronousMode("FULL").build()
+
+/** One encrypted store, including on fresh installs. The existing v2 schema and
+ * Android Keystore alias remain unchanged, so current encrypted books open as-is. */
+class Vault(ctx:Context):SQLiteOpenHelper(ctx.applicationContext,"chat.db",null,2) {
+    private val context=ctx.applicationContext
+    private fun key(create:Boolean):SecretKey {
         val store=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey("ark-v2",null) as? SecretKey) ?: KeyGenerator.getInstance("AES","AndroidKeyStore").apply {
+        (store.getKey("ark-v2",null) as? SecretKey)?.let {return it}
+        // Never silently generate a different key for an existing encrypted book.
+        check(create && !store.containsAlias("ark-v2")) {
+            "Encrypted chat history key is unavailable. Existing data has been kept."
+        }
+        return KeyGenerator.getInstance("AES","AndroidKeyStore").apply {
             init(KeyGenParameterSpec.Builder("ark-v2",KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setKeySize(256).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
+                .setKeySize(256).setBlockModes("GCM").setEncryptionPaddings("NoPadding")
+                .setRandomizedEncryptionRequired(true).build())
         }.generateKey()
     }
-    private fun encrypt(data:ByteArray):ByteArray {
-        val c=Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE,key)
-        return c.iv+c.doFinal(data)
+    init {setOpenParams(vaultOpenParams());setWriteAheadLoggingEnabled(false)}
+    override fun onConfigure(db:SQLiteDatabase) {
+        super.onConfigure(db)
+        if(db.isReadOnly) return
+        if(db.isWriteAheadLoggingEnabled) db.disableWriteAheadLogging()
+        // Checkpoint/close any pre-existing WAL before touching plaintext.
+        // A DELETE rollback journal protects atomic migration, then disappears at commit.
+        db.rawQuery("PRAGMA journal_mode",null).use {
+            check(it.moveToFirst() && it.getString(0).equals("delete",true)) {"Could not prepare chat database safely."}
+        }
+        db.rawQuery("PRAGMA secure_delete=ON",null).use {
+            check(it.moveToFirst() && it.getInt(0)==1) {"Could not enable secure deletion for chat history."}
+        }
     }
-    private fun decrypt(data:ByteArray):ByteArray {
-        val c=Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.DECRYPT_MODE,key,GCMParameterSpec(128,data,0,12))
-        return c.doFinal(data,12,data.size-12)
+    override fun onCreate(db:SQLiteDatabase) {
+        db.execSQL("CREATE TABLE vault(n INTEGER PRIMARY KEY, payload BLOB NOT NULL)")
+        db.execSQL("CREATE TABLE vault_cleanup(id INTEGER PRIMARY KEY CHECK(id=1))")
     }
-    override fun onConfigure(db:SQLiteDatabase) { db.rawQuery("PRAGMA secure_delete=ON",null).use { it.moveToFirst() } }
-    override fun onCreate(db:SQLiteDatabase)=db.execSQL("CREATE TABLE vault(n INTEGER PRIMARY KEY, payload BLOB NOT NULL)")
+    private fun tableExists(db:SQLiteDatabase,name:String)=db.rawQuery(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",arrayOf(name)).use {it.moveToFirst()}
+
     override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int) {
-        val list=mutableListOf<Turn>()
-        db.rawQuery("SELECT q,a FROM turns ORDER BY id",null).use {
-            while(it.moveToNext()) list.add(Turn(it.getString(0),it.getString(1)))
+        check(old==1 && new==2 && db.inTransaction()) {"Unsupported chat database upgrade. Existing data has been kept."}
+        val columns=db.rawQuery("PRAGMA table_info(turns)",null).use {c->
+            buildSet {while(c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name")))}
         }
+        val rows=db.rawQuery(legacySelect(columns),null).use {c->
+            buildList {
+                while(c.moveToNext()) {
+                    // A damaged/invalid legacy row is a reason to roll back, not to erase it.
+                    check(!c.isNull(0) && !c.isNull(1) && !c.isNull(2) && !c.isNull(3) && !c.isNull(4) && !c.isNull(5)) {
+                        "Invalid legacy chat row. Migration stopped; original history has been kept."
+                    }
+                    add(LegacyTurn(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getLong(5)))
+                }
+            }
+        }
+        val selection=context.getSharedPreferences("voice",Context.MODE_PRIVATE).getString("thread",null)
+        val book=migrateLegacy(rows,selection)
         onCreate(db)
-        val book=Book()
-        if(list.isNotEmpty()) book.chats.add(ThreadLog(title="Earlier conversations",rows=list))
-        write(db,book)
-        db.execSQL("DROP TABLE turns")
-    }
-    fun read():Book {
-        val out=java.io.ByteArrayOutputStream()
-        readableDatabase.rawQuery("SELECT payload FROM vault ORDER BY n",null).use {
-            while(it.moveToNext()) out.write(it.getBlob(0))
+        // SQLiteOpenHelper owns this transaction. Throwing anywhere here rolls back
+        // the new table, ciphertext, deletion and schema-version change together.
+        verifiedMigration(rows,book,{writeBook(db,it)},{readBook(db)}) {
+            db.execSQL("DROP TABLE turns")
+            db.execSQL("INSERT INTO vault_cleanup(id) VALUES(1)")
         }
-        return if(out.size()==0) Book() else Gson().fromJson(String(decrypt(out.toByteArray()),Charsets.UTF_8),Book::class.java)
     }
-    private fun write(db:SQLiteDatabase,b:Book) {
-        val data=encrypt(Gson().toJson(b).toByteArray())
+
+    override fun onOpen(db:SQLiteDatabase) {
+        super.onOpen(db)
+        if(db.isReadOnly) return
+        // v2 installations from older releases may have residual free pages.
+        // Mark the cleanup transactionally, only after authenticating their data.
+        if(!tableExists(db,"vault_cleanup")) {
+            readBook(db)
+            db.beginTransaction()
+            try {
+                db.execSQL("CREATE TABLE IF NOT EXISTS vault_cleanup(id INTEGER PRIMARY KEY CHECK(id=1))")
+                db.execSQL("INSERT OR IGNORE INTO vault_cleanup(id) VALUES(1)")
+                db.setTransactionSuccessful()
+            } finally {db.endTransaction()}
+        }
+        val pending=db.rawQuery("SELECT 1 FROM vault_cleanup WHERE id=1",null).use {it.moveToFirst()}
+        if(pending) {
+            check(!db.inTransaction())
+            val before=readBook(db)
+            // Rebuild only after the verified migration committed. VACUUM is atomic;
+            // if interrupted or storage is full, the pending marker survives for retry.
+            try {
+                db.execSQL("VACUUM")
+                check(readBook(db)==before) {"Chat verification after cleanup failed."}
+                db.delete("vault_cleanup","id=1",null)
+            } catch(e:Exception) {
+                throw IllegalStateException("Encrypted history retained; secure cleanup pending. Free storage and retry.",e)
+            }
+        }
+    }
+    private fun readBook(db:SQLiteDatabase):Book {
+        val out=java.io.ByteArrayOutputStream()
+        db.rawQuery("SELECT n,payload FROM vault ORDER BY n",null).use {
+            while(it.moveToNext()) {
+                check(it.getLong(0)==out.size().toLong()) {"Incomplete encrypted chat history."}
+                val chunk=it.getBlob(1)
+                check(chunk.isNotEmpty()) {"Incomplete encrypted chat history."}
+                out.write(chunk)
+            }
+        }
+        if(out.size()==0) return Book()
+        val data=VaultCipher.open(out.toByteArray(),key(false))
+        return checkNotNull(Gson().fromJson(String(data,Charsets.UTF_8),Book::class.java)) {"Invalid encrypted chat history."}
+    }
+    // Require a writable connection so pending secure cleanup cannot be bypassed by a read-only fallback.
+    fun read():Book=readBook(writableDatabase)
+    private fun writeBook(db:SQLiteDatabase,b:Book) {
+        val data=VaultCipher.seal(Gson().toJson(b).toByteArray(Charsets.UTF_8),key(true))
         db.delete("vault",null,null)
         var i=0
         while(i<data.size) {
@@ -73,55 +154,52 @@ class Vault(ctx:Context):SQLiteOpenHelper(ctx,"chat.db",null,2) {
     fun save(b:Book) {
         val db=writableDatabase
         db.beginTransaction()
-        try { write(db,b);db.setTransactionSuccessful() } finally { db.endTransaction() }
+        try {writeBook(db,b);db.setTransactionSuccessful()} finally {db.endTransaction()}
+    }
+    companion object {
+        // All activity and application history callers share one helper/lock.
+        internal val access=Any()
+        private var instance:Vault?=null
+        internal fun shared(ctx:Context):Vault=synchronized(access) {
+            instance ?: Vault(ctx).also {instance=it}
+        }
     }
 }
 
-// Only open the v2 store if the device already uses that schema.
-// Preserve existing threads, preferences and the v2 active chat selection.
+/** All conversation operations now go through Vault; no plaintext writer. */
 class CompatibleHistory(private val ctx:Context) {
-    private val legacy by lazy { History(ctx) }
-    private val vault by lazy { Vault(ctx) }
-    private val encrypted by lazy {
-        val file=ctx.getDatabasePath("chat.db")
-        file.exists() && SQLiteDatabase.openDatabase(file.path,null,SQLiteDatabase.OPEN_READONLY).use { it.version==2 }
+    private val vault by lazy {Vault.shared(ctx)}
+    private val prefs by lazy {ctx.getSharedPreferences("voice",Context.MODE_PRIVATE)}
+    private fun selected(book:Book)=prefs.getString("thread",null) ?: book.current
+    fun listChats():List<Pair<String,String>> = synchronized(Vault.access) {
+        vault.read().chats.sortedWith(compareByDescending<ThreadLog> {it.time}.thenByDescending {it.stamp(it.rows.lastIndex).rowId ?: 0})
+            .map {it.id to it.title.ifBlank {it.rows.firstOrNull()?.question.orEmpty()}.take(50)}
     }
-    private val prefs by lazy { ctx.getSharedPreferences("voice",Context.MODE_PRIVATE) }
-    private fun selected()=prefs.getString("thread",if(encrypted) "" else "legacy").orEmpty()
-    @Synchronized fun listChats():List<Pair<String,String>> = if(!encrypted) legacy.listChats()
-        else vault.read().chats.sortedByDescending {it.time}.map {it.id to it.title}
-    @Synchronized fun summaries():List<ChatSummary> = if(!encrypted) legacy.summaries()
-        else vault.read().chats.sortedByDescending {it.time}.map {log->
+    fun summaries():List<ChatSummary> = synchronized(Vault.access) {
+        vault.read().chats.sortedWith(compareByDescending<ThreadLog> {it.time}.thenByDescending {it.stamp(it.rows.lastIndex).rowId ?: 0}).map {log->
             val last=log.rows.lastOrNull()
             ChatSummary(log.id,chatLine(log.title.ifBlank {log.rows.firstOrNull()?.question.orEmpty()}),
                 chatLine(last?.answer.orEmpty().ifBlank {last?.question.orEmpty()}),log.time)
         }
-    private fun read(id:String):List<Turn> = if(!encrypted) legacy.recent(id)
-        else vault.read().chats.firstOrNull {it.id==id}?.rows?.takeLast(60).orEmpty()
-    @Synchronized fun trainingMessages():List<String> {
-        val rows=if(encrypted) vault.read().chats.sortedBy { it.time }.flatMap {it.rows}.takeLast(500).map {it.question}
-            else legacy.readableDatabase.rawQuery("SELECT q FROM turns ORDER BY id DESC LIMIT 500",null).use { c ->
-                buildList { while(c.moveToNext()) add(c.getString(0).orEmpty()) }.asReversed()
-            }
-        return rows.filter {Memory.payload(it)!=null}.distinct()
     }
-    @Synchronized fun recent()=read(selected())
-    @Synchronized fun select(id:String):List<Turn> {
-        val rows=read(id)
-        prefs.edit().putString("thread",id).apply()
-        return rows
+    fun trainingMessages():List<String> = synchronized(Vault.access) {
+        trainingQuestions(vault.read()).takeLast(500).filter {Memory.payload(it)!=null}.distinct()
     }
-    @Synchronized fun save(turn:Turn,previous:Turn?=null) {
-        val id=selected()
-        if(!encrypted) {if(previous==null) legacy.save(id,turn) else legacy.extend(id,previous,turn);return}
+    fun recent():List<Turn> = synchronized(Vault.access) {
         val book=vault.read()
-        val log=book.chats.firstOrNull {it.id==id} ?: ThreadLog(title=turn.question.take(50)).also {book.chats.add(it)}
-        if(previous!=null) check(log.rows.lastOrNull()==previous)
-        log.rows=if(previous==null) log.rows+turn else log.rows.dropLast(1)+turn
-        log.time=System.currentTimeMillis()
+        book.chats.firstOrNull {it.id==selected(book)}?.rows?.takeLast(60).orEmpty()
+    }
+    fun select(id:String):List<Turn> = synchronized(Vault.access) {
+        val book=vault.read()
+        check(prefs.edit().putString("thread",id).commit()) {"Could not save selected chat."}
+        book.chats.firstOrNull {it.id==id}?.rows?.takeLast(60).orEmpty()
+    }
+    fun save(turn:Turn,previous:Turn?=null) = synchronized(Vault.access) {
+        val book=vault.read()
+        val id=selected(book)
+        saveTurn(book,id,turn,previous,System.currentTimeMillis())
         vault.save(book)
-        prefs.edit().putString("thread",log.id).apply()
+        // The encrypted Book itself retains the active chat even if this pref write fails.
+        check(prefs.edit().putString("thread",book.current).commit()) {"Chat saved; could not save selected chat."}
     }
 }
-
-
