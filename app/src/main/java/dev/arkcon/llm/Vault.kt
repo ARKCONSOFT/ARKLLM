@@ -9,8 +9,8 @@ import java.util.UUID
 import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
 
-data class Turn(val question:String="",val answer:String="")
-data class ChatSummary(val id:String,val title:String,val preview:String)
+data class Turn(val question:String="",val answer:String="",val personality:String?="")
+data class ChatSummary(val id:String,val title:String,val preview:String,val time:Long=0L)
 fun chatLine(text:String?)=text.orEmpty().trim().replace(Regex("\\s+")," ").take(160)
 
 data class ThreadLog(val id:String=UUID.randomUUID().toString(),var title:String="",var pin:Boolean=false,
@@ -94,7 +94,7 @@ class CompatibleHistory(private val ctx:Context) {
         else vault.read().chats.sortedByDescending {it.time}.map {log->
             val last=log.rows.lastOrNull()
             ChatSummary(log.id,chatLine(log.title.ifBlank {log.rows.firstOrNull()?.question.orEmpty()}),
-                chatLine(last?.answer.orEmpty().ifBlank {last?.question.orEmpty()}))
+                chatLine(last?.answer.orEmpty().ifBlank {last?.question.orEmpty()}),log.time)
         }
     private fun read(id:String):List<Turn> = if(!encrypted) legacy.recent(id)
         else vault.read().chats.firstOrNull {it.id==id}?.rows?.takeLast(60).orEmpty()
@@ -123,4 +123,5 @@ class CompatibleHistory(private val ctx:Context) {
         prefs.edit().putString("thread",log.id).apply()
     }
 }
+
 

@@ -1,3 +1,13 @@
+# ARK ONE. 5.0.0 — Personal Intelligence
+Upgrade in place from 4.2.x with the existing package and release certificate.
+- The three-line button opens a full-height 80%-wide right drawer. New chat and compact history are directly accessible; the three footer icons open nested 80%-wide Model Settings, App Settings, and About. Center-Fade Dividers separate groups and glow beneath the composer during model activity.
+- Two independent local personality profiles; slot 1 retains the user's saved name, traits, level and tone. New slots default to ONE., with the N and period in red. Saved messages retain the personality name when known; old messages without a stored name show the currently selected name.
+- Gemma 4 E2B (LiteRT-LM), LFM2.5 1.2B Uncensored (GGUF), and Llama 3.2 3B Uncensored (GGUF). Previously installed model files remain on disk; earlier selections fall back to Gemma. Model downloads are opt-in, resumable and SHA-256 checked, and inference remains local. Models are third-party community checkpoints whose behavior and language quality vary.
+- GGUF runs on the ARM64 CPU using pinned llama.cpp b13716, mmap, bounded context, batched prefill, and token streaming; Gemma continues using LiteRT-LM GPU with CPU fallback. Fast/Balanced/Advanced preferences and diagnostics are local. Native runtime is bundled in the release APK, not downloaded separately.
+- Verify on-device: install over v4.2.x without uninstalling; confirm prior chats, memory and rules; switch each model, download and verify, test short/long replies, stop mid-generation, check first output, errors, rotation and thermal behavior; confirm actual Android layout and speech/PDF workflows.
+- New community checkpoints: https://huggingface.co/zaakirio/LFM2.5-1.2B-Instruct-Uncensored-GGUF (LFM Open License v1.0) and https://huggingface.co/tostideluxekaas/Llama-3.2-3B-Instruct-uncensored-GGUF (Llama 3.2 Community License). llama.cpp MIT license included in the APK. Model weights are downloaded by the device rather than redistributed in the APK.
+- No actual device benchmarking is assumed; test on the target phone/tablet before relying on any speed claims.
+
 # ARK ONE. 4.0.1 • Personal Secretary
 
 Open ⋮ → Personal Secretary → Paste a message. Draft with local Gemma or use a template. Review and copy or share the reply. Choose WhatsApp and check the recipient there. The Android share sheet receives the reply when you tap Share. No notification listener, contact access, automatic messaging or call handling. Dismissal clears the editor. Check commitments and sensitive details yourself.
@@ -90,4 +100,5 @@ To compile and sign locally, configure ANDROID_HOME and private signing paths AR
 3. Verify logo rendering on phone/tablet and launcher masks.
 4. Download model, test normal prompt, /pdf prompt, stopping generation and offline voice in both languages.
 5. Verify chat history survives relaunch. This fresh package does not import the older application's model or chats.
+
 

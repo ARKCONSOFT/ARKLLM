@@ -5,8 +5,8 @@ cd "$(dirname "$0")"
 : "${ARK_KEYPASS_FILE:?Set ARK_KEYPASS_FILE to a private local file containing the password}"
 : "${ANDROID_HOME:?Set ANDROID_HOME}"
 apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-unsigned="build/ARK-ONE-4.2.3-unsigned.apk"
-output="build/ARK-ONE-4.2.3.apk"
+unsigned="build/ARK-ONE-5.0.0-unsigned.apk"
+output="build/ARK-ONE-5.0.0.apk"
 test -f "$unsigned"
 test -f "$ARK_KEYSTORE"
 test -f "$ARK_KEYPASS_FILE"
@@ -22,3 +22,4 @@ if [[ "$actual" != "$expected" ]]; then
 fi
 "$apksigner" verify --verbose "$output"
 echo "Verified release certificate. Signed APK: $output"
+

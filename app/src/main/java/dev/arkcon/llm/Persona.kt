@@ -2,20 +2,22 @@ package dev.arkcon.llm
 
 import android.content.Context
 
-data class Persona(val name:String="Emma", val traits:String="Thoughtful and practical",
+data class Persona(val name:String="ONE.", val traits:String="Thoughtful and practical",
                    val level:Int=1, val tone:String="Friendly and professional") {
     companion object {
         val levels=listOf("Quick","Balanced","Advanced","Deep thinking")
-        fun read(ctx:Context):Persona {
-            val p=ctx.getSharedPreferences("persona",0)
+        fun activeSlot(ctx:Context)=ctx.getSharedPreferences("persona",0).getInt("activeSlot",0).coerceIn(0,1)
+        fun select(ctx:Context,slot:Int) {ctx.getSharedPreferences("persona",0).edit().putInt("activeSlot",slot.coerceIn(0,1)).apply()}
+        fun read(ctx:Context,slot:Int=activeSlot(ctx)):Persona {
+            val p=ctx.getSharedPreferences(if(slot==0) "persona" else "persona2",0)
             val d=Persona()
             return Persona(p.getString("name",null)?.trim()?.ifBlank { d.name } ?: d.name,
                 p.getString("traits",d.traits).orEmpty(),p.getInt("level",1).coerceIn(levels.indices),
                 p.getString("tone",d.tone).orEmpty())
         }
     }
-    fun save(ctx:Context) {
-        ctx.getSharedPreferences("persona",0).edit().putString("name",name).putString("traits",traits)
+    fun save(ctx:Context,slot:Int=activeSlot(ctx)) {
+        ctx.getSharedPreferences(if(slot==0) "persona" else "persona2",0).edit().putString("name",name).putString("traits",traits)
             .putInt("level",level).putString("tone",tone).apply()
     }
     fun instruction(base:String,budget:Int):String {
@@ -36,3 +38,4 @@ data class Persona(val name:String="Emma", val traits:String="Thoughtful and pra
             "Have a question or something you’d like to draft?", "What’s first on your list today?")[i%6]
     }
 }
+

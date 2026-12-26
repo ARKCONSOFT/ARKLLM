@@ -12,6 +12,9 @@ test -f "$android" && command -v aapt2 >/dev/null && command -v zipalign >/dev/n
     exit 2
 }
 mkdir -p build
+if [[ "${ARK_SKIP_NATIVE:-0}" != 1 ]]; then
+    bash build-native.sh
+fi
 cd build
 mkdir -p deps
 rm -rf dex bundle
@@ -47,17 +50,22 @@ done
 java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -cp "$android:$(echo deps/*.jar|tr ' ' ':')" ../app/src/main/java -d code.jar
 java -Xmx3g -cp r8.jar com.android.tools.r8.D8 --min-api 31 --lib "$android" --output dex code.jar deps/*.jar
 cp dex/classes*.dex bundle/
+if [[ "${ARK_SKIP_NATIVE:-0}" != 1 ]]; then
+    cp native/libarkgguf.so bundle/lib/arm64-v8a/
+    cp llama.cpp/LICENSE bundle/llama.cpp-LICENSE
+fi
 sed 's/<manifest /<manifest package="dev.arkcon.llm" /' ../app/src/main/AndroidManifest.xml >AndroidManifest.xml
 rm -rf release-res
 cp -R ../app/src/main/res release-res
 rm -f release-res/drawable-nodpi/ark_{splash,wordmark}.png
 rm -f release-res/raw/ark_splash.mp4
 aapt2 compile --dir release-res -o res.zip
-aapt2 link -I "$android" --manifest AndroidManifest.xml --min-sdk-version 31 --target-sdk-version 36 --version-code 423 --version-name 4.2.3 -0 mp4 -o raw.apk res.zip
+aapt2 link -I "$android" --manifest AndroidManifest.xml --min-sdk-version 31 --target-sdk-version 36 --version-code 500 --version-name 5.0.0 -0 mp4 -o raw.apk res.zip
 (cd bundle && zip -qr ../raw.apk .)
-zipalign -f -p 4 raw.apk ARK-ONE-4.2.3-unsigned.apk
+zipalign -f -p 4 raw.apk ARK-ONE-5.0.0-unsigned.apk
 if [[ -n "${ARK_KEYSTORE:-}" && -n "${ARK_KEYPASS_FILE:-}" ]]; then
     bash ../sign-release.sh
 else
     echo "Unsigned APK created. Do not install until it is signed with the persistent v1.3.0 certificate."
 fi
+

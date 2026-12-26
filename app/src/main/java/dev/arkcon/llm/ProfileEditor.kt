@@ -5,7 +5,7 @@ import android.graphics.Color
 import android.text.InputFilter
 import android.widget.*
 
-fun Chat.profileEditor(p:Persona,onSave:(Persona)->Unit):AlertDialog {
+fun Chat.profileEditor(p:Persona,slot:Int=Persona.activeSlot(this),onSave:(Persona)->Unit):AlertDialog {
     val pad=(20*resources.displayMetrics.density).toInt()
     val panel=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(pad,0,pad,pad)}
     fun label(s:String) {
@@ -35,9 +35,10 @@ fun Chat.profileEditor(p:Persona,onSave:(Persona)->Unit):AlertDialog {
             val n=name.text.toString().trim()
             if(n.isBlank() || n.any {it.isISOControl()}) {name.error="Enter a name";return@setOnClickListener}
             val next=Persona(n,traits.text.toString().trim(),level.selectedItemPosition,tone.text.toString().trim())
-            next.save(this);dialog.dismiss();onSave(next)
+            next.save(this,slot);dialog.dismiss();onSave(next)
         }
     }
     dialog.show()
     return dialog
 }
+

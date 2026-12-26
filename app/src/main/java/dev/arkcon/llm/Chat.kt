@@ -51,7 +51,7 @@ class Chat:Activity() {
     private lateinit var screen:FrameLayout
     private lateinit var pdf:PdfPlugin
     private lateinit var topic:TextView
-    private lateinit var compose:ImageButton
+    private lateinit var activityDivider:ActivityDivider
     private var historyDialog:android.app.AlertDialog?=null
 
     private val locked by lazy { getSharedPreferences("gate",MODE_PRIVATE).getBoolean("lock",false) }
@@ -65,6 +65,7 @@ class Chat:Activity() {
     private var last:TextView?=null
     private var secretaryDialog:android.app.Dialog?=null
     private var navigation:android.app.Dialog?=null
+    private val settingsWork by lazy {WorkTools(this,pdf)}
     private var searchDialog:android.app.AlertDialog?=null
     private val networkPrefs by lazy {getSharedPreferences("web",MODE_PRIVATE)}
     private var webEnabled:Boolean
@@ -138,6 +139,20 @@ class Chat:Activity() {
         }
     }
 
+    private fun styledName(name:String,prefix:String=""):CharSequence {
+        val styled=android.text.SpannableString(prefix+name)
+        if(name=="ONE.") for(i in listOf(1,3)) styled.setSpan(android.text.style.ForegroundColorSpan(accent),prefix.length+i,prefix.length+i+1,33)
+        return styled
+    }
+    private fun wordmark()=styledName("ONE.","ARK ")
+    private fun cfd()=View(this).apply {
+        background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.TRANSPARENT,Color.rgb(101,101,108),Color.TRANSPARENT))
+    }
+    private fun openLink(url:String) {
+        runCatching {startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url)))}
+            .onFailure {Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show()}
+    }
     private fun showNavigation(initial:String="menu") {
         if(!canPresentPdf()) return
         navigation?.dismiss()
@@ -145,170 +160,232 @@ class Chat:Activity() {
         val holder=FrameLayout(this)
         dialog.setContentView(holder)
         dialog.setCanceledOnTouchOutside(true)
-        dialog.setOnDismissListener {if(navigation===dialog) navigation=null}
         navigation=dialog
+        dialog.setOnDismissListener {if(navigation===dialog) navigation=null}
         var renderId=0
-        fun renderPage(page:String,section:String="") {
-            val id=++renderId
+        var main:View?=null
+        fun canSwitch()=ark.status.value.phase=="Ready" && !voice.active && !pdf.busy
+        fun toast(message:String)=Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+        fun renderPage(page:String) {
+            ++renderId
             val root=column().apply {
-                background=box(Color.rgb(9,9,11)).apply {
-                    cornerRadii=floatArrayOf(dp(22).toFloat(),dp(22).toFloat(),0f,0f,0f,0f,dp(22).toFloat(),dp(22).toFloat())
-                    setStroke(dp(1),Color.rgb(42,42,46))
-                }
-                setPadding(dp(12),dp(12),dp(12),dp(10))
+                setBackgroundColor(Color.rgb(10,10,12))
+                setPadding(dp(12),dp(8),dp(12),dp(5))
             }
             val head=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
-            if(page!="menu") head.addView(iconButton("back","Back") {renderPage("menu")},dp(48),dp(48))
-            head.addView(label(if(page=="history") "Chat history" else "Settings",21).apply {
+            if(page!="menu") head.addView(iconButton("back","Back") {renderPage(if(page=="plugins") "app" else "menu")},dp(40),dp(48))
+            head.addView(label("",21).apply {
+                text=when(page) {"menu"->wordmark();"model"->"Model Settings";"app"->"App Settings";"plugins"->"Plugins & Integrations";else->"About"}
                 setTypeface(null,Typeface.BOLD);gravity=Gravity.CENTER_VERTICAL
-                setPadding(dp(8),0,0,0)
-            },LinearLayout.LayoutParams(0,dp(48),1f))
-            head.addView(iconButton("close","Close") {dialog.dismiss()},dp(48),dp(48))
-            root.addView(head)
-            val list=column().apply {setPadding(dp(6),dp(6),dp(6),dp(12))}
-            val scroll=ScrollView(this).apply {
-                isFillViewport=false
-                addView(list,ViewGroup.LayoutParams(-1,-2))
-            }
+                setPadding(dp(6),0,0,0);maxLines=2
+            },LinearLayout.LayoutParams(0,-2,1f))
+            head.addView(iconButton("close","Close") {dialog.dismiss()},dp(40),dp(48))
+            root.addView(head,-1,dp(58))
+            val list=column().apply {setPadding(dp(4),dp(4),dp(4),dp(6))}
+            val scroll=ScrollView(this).apply {isFillViewport=page=="about";addView(list,-1,-2)}
             root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-            val sections=mutableMapOf<String,View>()
+            fun divider()=list.addView(cfd(),LinearLayout.LayoutParams(-1,dp(1)).apply {topMargin=dp(7);bottomMargin=dp(7)})
             fun heading(name:String) {
-                val v=label(name.uppercase(java.util.Locale.ROOT),12,muted).apply {
-                    setTypeface(null,Typeface.BOLD)
-                    setPadding(dp(10),dp(20),dp(10),dp(6))
-                }
-                sections[name]=v
-                list.addView(v,-1,-2)
+                list.addView(label(name,12,muted).apply {setPadding(dp(6),dp(12),dp(6),dp(4))},-1,-2)
             }
-            fun row(name:String,enabled:Boolean=true,close:Boolean=true,action:()->Unit) {
-                list.addView(label(name,16).apply {
+            fun row(name:CharSequence,icon:String?=null,enabled:Boolean=true,close:Boolean=true,size:Int=16,arrow:Boolean=true,action:()->Unit) {
+                val line=LinearLayout(this).apply {
                     gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(48)
-                    setPadding(dp(10),dp(9),dp(10),dp(9))
-                    isEnabled=enabled;alpha=if(enabled) 1f else .45f
-                    isFocusable=enabled
+                    setPadding(dp(2),dp(4),dp(2),dp(4))
+                    isEnabled=enabled;alpha=if(enabled) 1f else .48f;isFocusable=enabled
                     setBackgroundResource(android.R.drawable.list_selector_background)
-                    setOnClickListener {if(close) dialog.dismiss();action()}
-                },-1,-2)
+                    if(enabled) setOnClickListener {if(close) dialog.dismiss();action()}
+                }
+                if(icon!=null) line.addView(ImageView(this).apply {
+                    setImageResource(resources.getIdentifier("ic_"+icon,"drawable",packageName))
+                    setColorFilter(muted);scaleType=ImageView.ScaleType.CENTER
+                },dp(34),dp(36))
+                line.addView(label("",size).apply {
+                    text=name;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(5),0,dp(3),0)
+                    if(size==19) setTypeface(null,Typeface.BOLD)
+                },LinearLayout.LayoutParams(0,-2,1f))
+                if(arrow) line.addView(label("›",21,muted),dp(15),-2)
+                list.addView(line,-1,-2)
             }
-            fun canSwitch()=ark.status.value.phase=="Ready" && !voice.active && !pdf.busy
-            if(page=="history") {
-                row("+  New chat",canSwitch()) {chooseChat(java.util.UUID.randomUUID().toString(),true)}
-                val feedback=label("Loading chats…",14,muted).apply {setPadding(dp(10),dp(12),dp(10),dp(12))}
-                list.addView(feedback)
-                ui.launch {
-                    val chats=try {ark.chatSummaries()} catch(e:Exception) {
-                        if(navigation===dialog && renderId==id) feedback.text="Unable to read chats."
-                        return@launch
-                    }
-                    if(navigation!==dialog || renderId!=id) return@launch
-                    list.removeView(feedback)
-                    if(chats.isEmpty()) {
-                        feedback.text="No saved chats yet."
-                        list.addView(feedback)
-                    } else for(chat in chats) {
-                        val card=column().apply {
-                            background=box(Color.rgb(22,22,25))
-                            setPadding(dp(12),dp(12),dp(12),dp(12))
-                            isEnabled=canSwitch();alpha=if(isEnabled) 1f else .55f
-                            isFocusable=isEnabled
-                            setOnClickListener {dialog.dismiss();chooseChat(chat.id)}
+            fun textLine(value:String)=list.addView(label(value,13,muted).apply {setPadding(dp(8),dp(6),dp(8),dp(9))},-1,-2)
+            fun menuTitle(name:String,icon:String) {
+                val line=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(48);setPadding(dp(2),dp(4),dp(2),dp(4))}
+                line.addView(ImageView(this).apply {
+                    setImageResource(resources.getIdentifier("ic_"+icon,"drawable",packageName));setColorFilter(muted);scaleType=ImageView.ScaleType.CENTER
+                },dp(34),dp(36))
+                line.addView(label(name,19).apply {setTypeface(null,Typeface.BOLD);setPadding(dp(5),0,dp(3),0)},LinearLayout.LayoutParams(0,-2,1f))
+                list.addView(line,-1,-2)
+            }
+            fun modelPicker() {
+                if(voice.active || pdf.busy || !LocalModel.selectable(ark.status.value.phase)) {toast("Finish the current task before switching models.");return}
+                val options=LocalModel.entries
+                val labels=options.map {it.title+" • "+if(java.io.File(noBackupFilesDir,it.filename).length()==it.bytes) "On device" else it.storage}.toTypedArray()
+                android.app.AlertDialog.Builder(this).setTitle("Local models")
+                    .setSingleChoiceItems(labels,options.indexOf(ark.selected)) {d,i->d.dismiss();ark.selectModel(options[i])}
+                    .setNegativeButton("Cancel",null).show()
+            }
+            fun selectPersonality() {
+                val names=(0..1).map {Persona.read(this,it).name}.toTypedArray()
+                val active=Persona.activeSlot(this)
+                android.app.AlertDialog.Builder(this).setTitle("Personality")
+                    .setItems(arrayOf("Use personality 1 • "+names[0]+if(active==0) " (active)" else "",
+                        "Use personality 2 • "+names[1]+if(active==1) " (active)" else "",
+                        "Edit personality 1 • "+names[0],"Edit personality 2 • "+names[1])) {_,i->
+                        if(i<2) {
+                            Persona.select(this,i)
+                            person=Persona.read(this);render(ark.status.value,ark.turns.value)
+                        } else {
+                            val slot=i-2
+                            editor=profileEditor(Persona.read(this,slot),slot) {person=Persona.read(this);render(ark.status.value,ark.turns.value)}
                         }
-                        card.addView(label(chat.title.ifBlank {"Untitled chat"},16).apply {
-                            setTypeface(null,Typeface.BOLD);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
-                        })
-                        if(chat.preview.isNotBlank()) card.addView(label(chat.preview,13,muted).apply {
-                            maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(0,dp(5),0,0)
-                        })
-                        list.addView(card,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(7)})
+                    }.setNegativeButton("Cancel",null).show()
+            }
+            fun systemIntent(action:String,uri:android.net.Uri?=null) {
+                runCatching {startActivity(android.content.Intent(action,uri))}.onFailure {toast("Not available on this device")}
+            }
+            when(page) {
+                "menu" -> {
+                    row("New chat","new",canSwitch(),size=19,arrow=false) {chooseChat(java.util.UUID.randomUUID().toString(),true)}
+                    divider()
+                    menuTitle("Chat history","history")
+                    val feedback=label("Loading chats…",14,muted).apply {setPadding(dp(8),dp(12),dp(8),dp(12))}
+                    list.addView(feedback)
+                    ui.launch {
+                        val chats=try {ark.chatSummaries()} catch(e:Exception) {feedback.text="Unable to read chats.";return@launch}
+                        if(navigation!==dialog || main!==root) return@launch
+                        list.removeView(feedback)
+                        if(chats.isEmpty()) {feedback.text="No saved chats yet.";list.addView(feedback)}
+                        var group=""
+                        for(chat in chats) {
+                            val date=historyGroup(chat.time)
+                            if(date!=group) {heading(date);group=date}
+                            row(chat.title.ifBlank { "Untitled chat" },enabled=canSwitch(),arrow=false,size=15){chooseChat(chat.id)}
+                        }
                     }
                 }
-            } else {
-                heading("Chat")
-                row("New chat",canSwitch()) {chooseChat(java.util.UUID.randomUUID().toString(),true)}
-                row("Chat history",close=false) {renderPage("history")}
-                heading("Assistant")
-                row("Personal Secretary",!voice.active && !pdf.busy) { secretaryDialog=secretary(ark) }
-                row("Personality",!voice.active && ark.status.value.phase!="Generating") {
-                    editor=profileEditor(person) {person=it;render(ark.status.value,ark.turns.value)}
+                "model" -> {
+                    row(ark.selected.title,"assistant",close=true) {modelPicker()}
+                    textLine(ark.status.value.line)
+                    divider()
+                    row("Model Manager","assistant") {modelPicker()}
+                    row("Performance","speed") {
+                        val modes=PerformanceMode.entries
+                        android.app.AlertDialog.Builder(this).setTitle("Performance mode")
+                            .setSingleChoiceItems(modes.map {it.title}.toTypedArray(),modes.indexOf(ark.performance)) {d,i->d.dismiss();ark.setPerformance(modes[i])}
+                            .setNegativeButton("Cancel",null).show()
+                    }
+                    divider()
+                    row("Personality","person",enabled=!voice.active && ark.status.value.phase!="Generating") {selectPersonality()}
+                    row("Memory","memory") {settingsWork.open(8)}
+                    row("Rules & Instructions","rules") {settingsWork.open(8)}
+                    row("Saved corrections","teach") {learning.list()}
+                    divider()
+                    row("Generation Settings","sliders") {
+                        val prefs=getSharedPreferences("performance",MODE_PRIVATE)
+                        val modes=arrayOf("Automatic","128 tokens","256 tokens","512 tokens")
+                        android.app.AlertDialog.Builder(this).setTitle("Maximum response length")
+                            .setSingleChoiceItems(modes,prefs.getInt("limitChoice",0).coerceIn(0,3)) {d,i->prefs.edit().putInt("limitChoice",i).apply();d.dismiss()}
+                            .setNegativeButton("Cancel",null).show()
+                    }
+                    row("Model Diagnostics","activity") {
+                        android.app.AlertDialog.Builder(this).setTitle("Model diagnostics")
+                            .setMessage(ark.diagnostics()).setPositiveButton("OK",null).show()
+                    }
                 }
-                row("Voice chat settings",!voice.active) {voice.options()}
-                val speaker=Switch(this).apply {
-                    text="Speaker";textSize=16f;setTextColor(Color.WHITE)
-                    setPadding(dp(10),dp(9),dp(10),dp(9));minHeight=dp(48)
-                    isChecked=voice.readAloud
-                    setOnCheckedChangeListener {_,checked->voice.readAloud=checked}
-                }
-                list.addView(speaker,-1,-2)
-                row("Saved corrections") {learning.list()}
-                heading("System")
-                val web=Switch(this).apply {
-                    text="Web Search";textSize=16f;setTextColor(Color.WHITE)
-                    setPadding(dp(10),dp(9),dp(10),dp(9));minHeight=dp(48)
-                    isChecked=webEnabled
-                }
-                list.addView(web,-1,-2)
-                val privacy=label(if(webEnabled) "Online search enabled. Local assistant stays offline." else "Offline by default. No web requests from chat.",12,muted).apply {
-                    setPadding(dp(10),0,dp(10),dp(5))
-                }
-                list.addView(privacy)
-                val searchRow=label("Open web search",16).apply {
-                    gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(48);setPadding(dp(10),dp(9),dp(10),dp(9))
-                    setBackgroundResource(android.R.drawable.list_selector_background)
-                    visibility=if(webEnabled) View.VISIBLE else View.GONE
-                    setOnClickListener {dialog.dismiss();openWebSearch()}
-                }
-                list.addView(searchRow,-1,-2)
-                web.setOnCheckedChangeListener {_,checked->
-                    webEnabled=checked
-                    privacy.text=if(checked) "Online search enabled. Local assistant stays offline." else "Offline by default. No web requests from chat."
-                    searchRow.visibility=if(checked) View.VISIBLE else View.GONE
-                }
-                row("Local model  •  ${ark.selected.title}") {
-                    if(voice.active || pdf.busy || !LocalModel.selectable(ark.status.value.phase)) {
-                        android.widget.Toast.makeText(this,"Finish the current task before switching models.",android.widget.Toast.LENGTH_LONG).show()
-                    } else {
-                        val options=LocalModel.entries
-                        val labels=options.map {
-                            val local=java.io.File(noBackupFilesDir,it.filename).length()==it.bytes
-                            it.title+"   •   "+if(local) "On device" else it.storage
-                        }.toTypedArray()
-                        android.app.AlertDialog.Builder(this).setTitle("Local model")
-                            .setSingleChoiceItems(labels,options.indexOf(ark.selected)) { d,i ->
-                                d.dismiss()
-                                if(!voice.active && !pdf.busy) ark.selectModel(options[i])
+                "app" -> {
+                    row("Appearance","sliders") {
+                        val prefs=getSharedPreferences("appearance",MODE_PRIVATE)
+                        val sizes=arrayOf("Compact","Standard","Large")
+                        android.app.AlertDialog.Builder(this).setTitle("Message text size")
+                            .setSingleChoiceItems(sizes,prefs.getInt("font",1).coerceIn(0,2)) {d,i->
+                                prefs.edit().putInt("font",i).apply();d.dismiss();recreate()
                             }.setNegativeButton("Cancel",null).show()
                     }
+                    row("Voice & Audio","speaker",!voice.active) {voice.options()}
+                    val speaker=Switch(this).apply {
+                        text="Speaker";textSize=16f;setTextColor(Color.WHITE);minHeight=dp(48)
+                        setPadding(dp(8),0,dp(6),0);isChecked=voice.readAloud
+                        setOnCheckedChangeListener {_,checked->voice.readAloud=checked}
+                    }
+                    list.addView(speaker,-1,-2)
+                    divider()
+                    row("Plugins & Integrations","settings",close=false) {renderPage("plugins")}
+                    row("Notifications","bell") {
+                        runCatching {startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}.onFailure {toast("Not available on this device")}
+                    }
+                    row("Privacy & Permissions","rules") {systemIntent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+packageName))}
+                    row("Storage & Data","memory") {
+                        val used=LocalModel.entries.sumOf {java.io.File(noBackupFilesDir,it.filename).length()}
+                        android.app.AlertDialog.Builder(this).setTitle("Local storage")
+                            .setMessage("Model files: %.2f GB\nFree storage: %.2f GB\nChats and memory are kept on this device. Existing model files are not removed during upgrades.".format(used/1e9,noBackupFilesDir.usableSpace/1e9))
+                            .setPositiveButton("OK",null).show()
+                    }
+                    divider()
+                    val web=Switch(this).apply {text="Web Search";textSize=16f;setTextColor(Color.WHITE);minHeight=dp(48);isChecked=webEnabled
+                        setPadding(dp(8),0,dp(6),0);setOnCheckedChangeListener {_,checked->webEnabled=checked}}
+                    list.addView(web,-1,-2)
+                    textLine("Offline by default. Online search opens the browser only after confirmation.")
+                    row("System","settings") {systemIntent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+packageName))}
                 }
-                list.addView(label("Models share chats, personality, memory and rules. Downloads start only when you tap Download.",12,muted).apply {
-                    setPadding(dp(10),0,dp(10),dp(6))
-                })
-                row("Sales drafts") {salesExamples()}
-                row("Tools, memory & PDFs") {pdf.show()}
+                "plugins" -> {
+                    row("Personal Secretary","person",!voice.active && !pdf.busy) {secretaryDialog=secretary(ark)}
+                    row("Sales drafts","new") {salesExamples()}
+                    row("Tools, memory & PDFs","rules") {pdf.show()}
+                }
+                "about" -> {
+                    list.gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                    list.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
+                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.0.0" to 14,
+                        "Formerly ARK LLM." to 13,"Developed by ARKCON & ChatGPT" to 13)) {
+                        list.addView(label("",size).apply {text=value;gravity=Gravity.CENTER;setPadding(0,dp(5),0,dp(5))},-1,-2)
+                    }
+                    list.addView(View(this),-1,dp(22))
+                    list.addView(label("DXB, UNITED ARAB EMIRATES",14).apply {gravity=Gravity.CENTER;setTypeface(null,Typeface.BOLD)},-1,-2)
+                    list.addView(label("(Originally from IND)",13,muted).apply {gravity=Gravity.CENTER;setPadding(0,dp(5),0,dp(6))},-1,-2)
+                    divider()
+                    val links=LinearLayout(this).apply {gravity=Gravity.CENTER}
+                    links.addView(iconButton("github","GitHub") {openLink("https://github.com/ARKCONSOFT")},dp(48),dp(48))
+                    for(i in listOf("globe","link")) links.addView(iconButton(i,"Future link") {}.apply {isEnabled=false;alpha=.45f},dp(48),dp(48))
+                    list.addView(links,-1,dp(52))
+                }
             }
             val footer=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
-            footer.addView(iconButton("assistant","Assistant settings") {renderPage("menu","Assistant")},dp(48),dp(48))
-            footer.addView(iconButton("settings","System settings") {renderPage("menu","System")},dp(48),dp(48))
+            if(page=="menu") {
+                footer.addView(iconButton("assistant","Model Settings") {renderPage("model")},dp(45),dp(48))
+                footer.addView(iconButton("settings","App Settings") {renderPage("app")},dp(45),dp(48))
+                footer.addView(iconButton("info","About") {renderPage("about")},dp(45),dp(48))
+            }
             footer.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
             footer.addView(label("",14,muted).apply {
-                text=android.text.SpannableString("arkcon").apply {
-                    setSpan(android.text.style.ForegroundColorSpan(accent),3,4,33)
-                }
-                setTypeface(null,Typeface.BOLD);setPadding(0,0,dp(10),0)
+                text=android.text.SpannableString("arkcon").apply {setSpan(android.text.style.ForegroundColorSpan(accent),3,4,33)}
+                setTypeface(null,Typeface.BOLD);setPadding(0,0,dp(7),0)
             },-2,-2)
-            root.addView(View(this).apply {setBackgroundColor(0xFF29292D.toInt())},-1,dp(1))
+            root.addView(cfd(),-1,dp(1))
             root.addView(footer,-1,dp(54))
-            holder.removeAllViews();holder.addView(root,-1,-1)
-            sections[section]?.let {target->scroll.post {scroll.scrollTo(0,target.top)}}
+            holder.removeAllViews()
+            if(page=="menu") {main=root;holder.addView(root,-1,-1)}
+            else {
+                main?.let {holder.addView(it,-1,-1)}
+                holder.addView(View(this).apply {setBackgroundColor(0x88000000.toInt());setOnClickListener {renderPage("menu")}},-1,-1)
+                val width=(resources.displayMetrics.widthPixels*.8f*.8f).toInt()
+                holder.addView(root,FrameLayout.LayoutParams(width,-1,Gravity.RIGHT))
+            }
         }
         renderPage(initial)
         dialog.show()
         dialog.window?.apply {
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setDimAmount(.62f)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);setDimAmount(.62f)
             setGravity(Gravity.RIGHT or Gravity.TOP)
-            setLayout(minOf((resources.displayMetrics.widthPixels*.80f).toInt(),dp(460)),-1)
+            setLayout((resources.displayMetrics.widthPixels*.8f).toInt(),-1)
         }
+    }
+    private fun historyGroup(time:Long):String {
+        if(time<=0) return "Earlier chats"
+        val date=java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val today=java.time.LocalDate.now()
+        return when(date) {today->"Today";today.minusDays(1)->"Yesterday";else->date.format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy"))}
     }
     private lateinit var details:LinearLayout
     private inner class Processing:android.graphics.drawable.Drawable() {
@@ -376,11 +453,9 @@ class Chat:Activity() {
             indeterminateTintList=progressTintList
         }
 
-        compose=iconButton("new","New chat") {chooseChat(java.util.UUID.randomUUID().toString(),true)}
         globe=iconButton("globe","Online web search") {openWebSearch()}
         globe.visibility=if(webEnabled) View.VISIBLE else View.GONE
         header.addView(globe,dp(42),dp(48))
-        header.addView(compose,dp(44),dp(48))
         header.addView(iconButton("more","Menu") {showNavigation()},dp(44),dp(48))
         root.addView(header)
         root.addView(details)
@@ -509,6 +584,8 @@ class Chat:Activity() {
         }
         bar.addView(action,LinearLayout.LayoutParams(-2,dp(50)))
         root.addView(bar)
+        activityDivider=ActivityDivider(this)
+        root.addView(activityDivider,-1,dp(13))
         content=root
         screen=FrameLayout(this).apply {setBackgroundColor(Color.BLACK)}
         if(locked) {
@@ -604,8 +681,11 @@ class Chat:Activity() {
         super.onActivityResult(requestCode,resultCode,data)
         if(requestCode==PdfPlugin.SAVE_REQUEST) pdf.result(resultCode==RESULT_OK,data?.data)
     }
+    private fun replyText(turn:Turn):CharSequence = android.text.SpannableStringBuilder().append(styledName(turn.personality.orEmpty().ifBlank {person.name})).append("\n").append(turn.answer.ifEmpty {"…"})
+    private fun messageSize()=listOf(15,17,20)[getSharedPreferences("appearance",MODE_PRIVATE).getInt("font",1).coerceIn(0,2)]
     private fun bottom() { scroll.post { scroll.scrollTo(0,scroll.getChildAt(0).height) } }
     private fun render(s:State,t:List<Turn>) {
+        activityDivider.update(s.phase, s.phase=="Generating" && t.lastOrNull()?.answer.isNullOrEmpty())
         // Progress ticks change only the status line and progress bar.
         if(s.phase=="Download" && lastState?.phase=="Download" && lastState!=s && t===previous && !voice.active) {
             modelInfo.text=ark.selected.title+"  •  "+s.line
@@ -618,7 +698,7 @@ class Chat:Activity() {
             previous.last().question==t.last().question && previous.last().answer!=t.last().answer &&
             (0 until t.lastIndex).all {previous[it]===t[it]}) {
             val follow=!scroll.canScrollVertically(1)
-            last?.text=t.last().answer.ifEmpty { "…" }
+            last?.text=replyText(t.last())
             previous=t
             if(follow) bottom()
             return
@@ -630,10 +710,8 @@ class Chat:Activity() {
             s.phase in listOf("Loading","Checking","Download","Closing") -> Color.rgb(255,211,0)
             else -> accent
         }
-        brand.text=android.text.SpannableString("ARK ONE.").apply {
-            for(i in listOf(5,7)) setSpan(android.text.style.ForegroundColorSpan(lamp),i,i+1,33)
-        }
-        input.hint="Message ${person.name}"
+        brand.text=wordmark()
+        input.hint=styledName(person.name,"Message ")
         val modelName=ark.selected.title
         val stateText=when {
             voice.active -> "$modelName is ${if(voice.phase.startsWith("Listening")) "listening" else "running"}"
@@ -651,8 +729,6 @@ class Chat:Activity() {
         }
         modelInfo.text=ark.selected.title+"  •  "+s.line
         topic.text=t.firstOrNull()?.question?.substringBefore('\n')?.take(48) ?: "New chat"
-        compose.isEnabled=s.phase=="Ready" && !voice.active
-        compose.alpha=if(compose.isEnabled) 1f else .4f
         mic.visibility=if(s.phase=="Ready" || s.phase=="Generating") View.VISIBLE else View.GONE
         mic.isEnabled=s.phase=="Ready" || voice.active
         mic.alpha=if(mic.isEnabled) 1f else .4f
@@ -667,7 +743,7 @@ class Chat:Activity() {
         progress.visibility=if(s.phase in listOf("Checking","Loading","Download","Closing")) View.VISIBLE else View.GONE
         progress.isIndeterminate=s.percent<0
         if(s.percent>=0) progress.progress=s.percent
-        field.visibility=if(chat) View.VISIBLE else View.GONE
+        field.visibility=if(chat || s.phase in listOf("Loading","Checking","Closing","Download")) View.VISIBLE else View.GONE
         input.isEnabled=s.phase=="Ready" && !voice.active
         val stopping=voice.active || s.phase=="Generating"
         action.text=when {
@@ -680,7 +756,7 @@ class Chat:Activity() {
         action.textSize=if(chat && !stopping) 30f else 16f
         action.contentDescription=if(stopping) "Stop" else if(chat) "Send" else action.text
         action.visibility=if(chat || s.phase in listOf("Retry","Install","Idle")) View.VISIBLE else View.GONE
-        bar.visibility=action.visibility
+        bar.visibility=if(s.phase in listOf("Loading","Checking","Closing","Download")) View.VISIBLE else action.visibility
         val actionWidth=if(chat) dp(48) else -1
         if(action.layoutParams.width!=actionWidth) action.layoutParams=LinearLayout.LayoutParams(actionWidth,dp(50))
         if(previous.isEmpty() && t.isNotEmpty() && !chat) opening=false
@@ -688,7 +764,7 @@ class Chat:Activity() {
         welcome.visibility=if(greeting || setup || s.phase=="Retry") View.VISIBLE else View.GONE
         title.text=when {
             setup -> "Set up ${ark.selected.title}"
-            greeting -> person.name
+            greeting -> styledName(person.name)
             else -> "Setup needs attention"
         }
         caption.text=if(setup) "Use Wi-Fi for the one-time download from Hugging Face. You can turn off the screen. Interrupted downloads resume on retry."
@@ -715,16 +791,17 @@ class Chat:Activity() {
                     background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                         intArrayOf(Color.TRANSPARENT,Color.rgb(108,108,115),Color.TRANSPARENT))
                 },LinearLayout.LayoutParams(-1,maxOf(1,dp(1))).apply {bottomMargin=dp(6)})
-                messages.addView(label(turn.question,16).apply {
+                messages.addView(label(turn.question,messageSize()-1).apply {
                     setTextIsSelectable(true);background=box(Color.rgb(38,36,43));setPadding(dp(15),dp(12),dp(15),dp(12))
                 },LinearLayout.LayoutParams(-2,-2).apply { gravity=Gravity.END;leftMargin=dp(if(resources.configuration.screenWidthDp>=640) 110 else 30);topMargin=dp(12) })
-                last=label(turn.answer.ifEmpty { "…" },17).apply {
+                last=label("",messageSize()).apply {
+                    text=replyText(turn)
                     setTextIsSelectable(true);setPadding(dp(2),dp(16),dp(2),dp(18))
                     setLineSpacing(dp(4).toFloat(),1f)
                 }
                 messages.addView(last)
         }
-        last?.text=t.lastOrNull()?.answer?.ifEmpty { if(s.phase=="Generating") "…" else "No reply" }
+        last?.text=t.lastOrNull()?.let {replyText(it)}
         previous=t
         if(follow) bottom()
     }
@@ -765,7 +842,7 @@ class Chat:Activity() {
         editor?.dismiss();editor=null
         if(locked) {content.visibility=View.INVISIBLE;pdf.closeDialogs()}
         salesPreview?.dismiss();salesPreview=null
-        learning.close()
+        learning.close();settingsWork.close()
         historyDialog?.dismiss();historyDialog=null
         voice.leave()
         ark.leave()
@@ -776,3 +853,4 @@ class Chat:Activity() {
         auth?.cancel();auth=null;ui.cancel();super.onDestroy()
     }
 }
+
