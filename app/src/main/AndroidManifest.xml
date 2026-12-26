@@ -15,9 +15,5 @@
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
   <service android:name=".Transfer" android:foregroundServiceType="dataSync" android:exported="false"/>
-  <service android:name=".SecretaryAccess" android:label="ARK ONE. Secretary" android:exported="false"
-      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-   <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
-  </service>
  </application>
 </manifest>

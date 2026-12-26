@@ -11,3 +11,8 @@ java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-st
 java -cp 'pdfcheck.jar:deps/*' dev.arkcon.llm.PdfCoreTestKt
 
 java -cp 'code.jar:check.jar:deps/*' dev.arkcon.llm.SecretaryTestKt
+
+if grep -RE 'BIND_NOTIFICATION_LISTENER_SERVICE|NotificationListenerService' ../app/src/main; then
+    echo "Unexpected notification reader"
+    exit 1
+fi
