@@ -70,8 +70,30 @@ jobs:
           if-no-files-found: error
       - name: Install native Android runtime tools
         run: |
-          sdkmanager "ndk;27.2.12479018"
-          test -f "$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake"
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          if [[ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]]; then
+            for candidate in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" /usr/local/lib/android/sdk/ndk/* "$ANDROID_HOME"/ndk/*; do
+              if [[ -f "$candidate/build/cmake/android.toolchain.cmake" ]]; then
+                ndk="$candidate"
+                break
+              fi
+            done
+          fi
+          if [[ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]]; then
+            sdkbin=$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1 || true)
+            if [[ -n "$sdkbin" ]]; then
+              "$sdkbin" "ndk;27.2.12479018" || true
+            fi
+          fi
+          if [[ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]]; then
+            curl -fL --retry 3 https://dl.google.com/android/repository/android-ndk-r27c-linux.zip -o "$RUNNER_TEMP/ndk.zip"
+            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
+            ndk="$RUNNER_TEMP/android-ndk-r27c"
+          fi
+          test -f "$ndk/build/cmake/android.toolchain.cmake"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "Using Android NDK: $ndk"
       - run: bash build.sh
       - run: bash test.sh
       - name: Check package and version
