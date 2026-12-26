@@ -263,10 +263,25 @@ class Chat:Activity() {
                     privacy.text=if(checked) "Online search enabled. Local assistant stays offline." else "Offline by default. No web requests from chat."
                     searchRow.visibility=if(checked) View.VISIBLE else View.GONE
                 }
-                row("Model details") {
-                    android.app.AlertDialog.Builder(this).setTitle("Local model")
-                        .setMessage("Gemma 4 E2B\n"+ark.status.value.line+"\nOn-device inference").setPositiveButton("Close",null).show()
+                row("Local model  •  ${ark.selected.title}") {
+                    if(voice.active || pdf.busy || !LocalModel.selectable(ark.status.value.phase)) {
+                        android.widget.Toast.makeText(this,"Finish the current task before switching models.",android.widget.Toast.LENGTH_LONG).show()
+                    } else {
+                        val options=LocalModel.entries
+                        val labels=options.map {
+                            val local=java.io.File(noBackupFilesDir,it.filename).length()==it.bytes
+                            it.title+"   •   "+if(local) "On device" else it.storage
+                        }.toTypedArray()
+                        android.app.AlertDialog.Builder(this).setTitle("Local model")
+                            .setSingleChoiceItems(labels,options.indexOf(ark.selected)) { d,i ->
+                                d.dismiss()
+                                if(!voice.active && !pdf.busy) ark.selectModel(options[i])
+                            }.setNegativeButton("Cancel",null).show()
+                    }
                 }
+                list.addView(label("Models share chats, personality, memory and rules. Downloads start only when you tap Download.",12,muted).apply {
+                    setPadding(dp(10),0,dp(10),dp(6))
+                })
                 row("Sales drafts") {salesExamples()}
                 row("Tools, memory & PDFs") {pdf.show()}
             }
@@ -485,7 +500,7 @@ class Chat:Activity() {
                                 val ask=q.drop(4).trim()
                                 if(ask.isEmpty()) { input.text.clear();pdf.edit(latestPdfAnswer().orEmpty()) }
                                 else if(requestPdfDraft(ask)) input.text.clear()
-                                else input.error="Please shorten the PDF request or wait for Gemma."
+                                else input.error="Please shorten the PDF request or wait for the model."
                             } else { input.text.clear();ark.send(q) {answer->if(canPresentPdf()) voice.readTyped(answer)}; bottom() }
                         }
                     }
@@ -625,7 +640,7 @@ class Chat:Activity() {
         status.text=android.text.SpannableString("●  "+stateText).apply {
             setSpan(android.text.style.ForegroundColorSpan(lamp),0,1,33)
         }
-        modelInfo.text="Gemma 4 E2B  •  "+s.line
+        modelInfo.text=ark.selected.title+"  •  "+s.line
         topic.text=t.firstOrNull()?.question?.substringBefore('\n')?.take(48) ?: "New chat"
         compose.isEnabled=s.phase=="Ready" && !voice.active
         compose.alpha=if(compose.isEnabled) 1f else .4f
@@ -649,7 +664,7 @@ class Chat:Activity() {
         action.text=when {
             stopping -> "■"
             s.phase=="Ready" -> "↑"
-            s.phase=="Install" -> "Download  •  2.48 GB"
+            s.phase=="Install" -> "Download  •  ${ark.selected.storage}"
             s.phase=="Idle" -> "Reload"
             else -> "Retry"
         }
@@ -663,7 +678,7 @@ class Chat:Activity() {
         val greeting=chat && (t.isEmpty() || opening)
         welcome.visibility=if(greeting || setup || s.phase=="Retry") View.VISIBLE else View.GONE
         title.text=when {
-            setup -> "Set up offline chat"
+            setup -> "Set up ${ark.selected.title}"
             greeting -> person.name
             else -> "Setup needs attention"
         }
@@ -752,4 +767,3 @@ class Chat:Activity() {
         auth?.cancel();auth=null;ui.cancel();super.onDestroy()
     }
 }
-

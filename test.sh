@@ -2,7 +2,7 @@ set -e
 cd "$(dirname "$0")"
 python3 history_test.py
 cd build
-java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -cp "code.jar:$(echo deps/*.jar|tr ' ' ':')" ../SecretaryTest.kt ../WindowTest.kt ../BusinessTest.kt ../LearningTest.kt ../SalesTest.kt -d check.jar
+java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -cp "code.jar:$(echo deps/*.jar|tr ' ' ':')" ../ModelTest.kt ../SecretaryTest.kt ../WindowTest.kt ../BusinessTest.kt ../LearningTest.kt ../SalesTest.kt -d check.jar
 java -cp 'code.jar:check.jar:deps/*' dev.arkcon.llm.WindowTestKt
 java -cp 'code.jar:check.jar:deps/*' dev.arkcon.llm.BusinessTestKt
 java -cp "code.jar:check.jar:deps/*" dev.arkcon.llm.LearningTestKt
@@ -16,3 +16,5 @@ if grep -RE 'BIND_NOTIFICATION_LISTENER_SERVICE|NotificationListenerService' ../
     echo "Unexpected notification reader"
     exit 1
 fi
+
+java -cp 'code.jar:check.jar:deps/*' dev.arkcon.llm.ModelTestKt

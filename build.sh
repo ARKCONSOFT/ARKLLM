@@ -24,7 +24,7 @@ fetch() {
         mv "$2.tmp" "$2"
     fi
 }
-for spec in org/jetbrains/kotlin/kotlin-{stdlib,reflect,compiler-embeddable}/2.4.0 org/jetbrains/kotlinx/kotlinx-coroutines-{android,core-jvm}/1.11.0 com/google/code/gson/gson/2.14.0 org/jetbrains/annotations/24.0.1; do
+for spec in org/jetbrains/kotlin/kotlin-{stdlib,reflect,compiler-embeddable}/2.4.0 org/jetbrains/kotlinx/kotlinx-coroutines-{android,core-jvm}/1.11.0 com/google/code/gson/gson/2.14.0 org/jetbrains/annotations/24.1.0; do
     name=$(basename "$(dirname "$spec")")-${spec##*/}.jar
     out=deps/$name
     if [[ $name == kotlin-compiler* ]]; then out=compiler.jar; fi
@@ -53,12 +53,11 @@ cp -R ../app/src/main/res release-res
 rm -f release-res/drawable-nodpi/ark_{splash,wordmark}.png
 rm -f release-res/raw/ark_splash.mp4
 aapt2 compile --dir release-res -o res.zip
-aapt2 link -I "$android" --manifest AndroidManifest.xml --min-sdk-version 31 --target-sdk-version 36 --version-code 401 --version-name 4.0.1 -0 mp4 -o raw.apk res.zip
+aapt2 link -I "$android" --manifest AndroidManifest.xml --min-sdk-version 31 --target-sdk-version 36 --version-code 410 --version-name 4.1.0 -0 mp4 -o raw.apk res.zip
 (cd bundle && zip -qr ../raw.apk .)
-zipalign -f -p 4 raw.apk ARK-ONE-4.0.1-unsigned.apk
+zipalign -f -p 4 raw.apk ARK-ONE-4.1.0-unsigned.apk
 if [[ -n "${ARK_KEYSTORE:-}" && -n "${ARK_KEYPASS_FILE:-}" ]]; then
     bash ../sign-release.sh
 else
     echo "Unsigned APK created. Do not install until it is signed with the persistent v1.3.0 certificate."
 fi
-

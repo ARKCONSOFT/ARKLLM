@@ -69,6 +69,28 @@ class Ark:Application() {
         visible=false
         timer=scope.launch { delay(120000); if(!visible) release() }
     }
+    private val settings by lazy { getSharedPreferences("local_models",MODE_PRIVATE) }
+    private var choice:LocalModel?=null
+    val selected:LocalModel get()=choice ?: LocalModel.restore(settings.getString("selected",null))
+    fun selectModel(next:LocalModel) {
+        if(!LocalModel.selectable(status.value.phase) || selected==next) return
+        val previous=engine
+        engine=null
+        verified=false
+        pendingRelease=false
+        status.value=State("Closing","Switching to ${next.title}…")
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    previous?.close()
+                    check(settings.edit().putString("selected",next.key).commit()) {"Could not save selection."}
+                }
+                choice=next
+                status.value=State("Idle","Model selected")
+                if(visible) start()
+            } catch(e:Throwable) { fail(e) }
+        }
+    }
     fun start() {
         if(status.value.phase !in listOf("Idle","Retry")) return
         status.value=State("Checking","Checking local files…")
@@ -77,15 +99,15 @@ class Ark:Application() {
                 turns.value=withContext(Dispatchers.IO){ db.recent() }
                 if(engine!=null) { ready(); return@launch }
                 if(!verified) verified=withContext(Dispatchers.IO) {
-                    if(model.verified()) true else {
+                    if(model.verified(selected)) true else {
                         if(model.exists()) check(model.delete())
-                        check(noBackupFilesDir.usableSpace>=4_000_000_000L) { "Free at least 4 GB of storage, then retry." }
+                        check(noBackupFilesDir.usableSpace>=selected.spaceNeeded(part.length())) { "Free storage for the remaining download plus 800 MB, then retry." }
                         false
                     }
                 }
                 if(verified) installed()
                 else {
-                    status.value=State("Install","Gemma 4 E2B  •  2.48 GB")
+                    status.value=State("Install","Download required  •  ${selected.storage}")
                 }
             } catch(e:Throwable) { fail(e) }
         }
@@ -98,7 +120,7 @@ class Ark:Application() {
     fun installed() {
         verified=true
         if(!visible) { status.value=State("Idle","Model installed"); return }
-        status.value=State("Loading","Loading Gemma on this device…")
+        status.value=State("Loading","Loading ${selected.title} on this device…")
         scope.launch {
             try {
                 engine=withContext(Dispatchers.IO) {
@@ -107,7 +129,7 @@ class Ark:Application() {
                     check(!info.lowMemory) { "Low RAM. Close other apps and retry." }
                     fun open(gpu:Boolean,size:Int):Engine {
                         val e=Engine(EngineConfig(modelPath=model.path,backend=if(gpu) Backend.GPU() else Backend.CPU(),
-                            cacheDir=cacheDir.path,maxNumTokens=size))
+                            cacheDir=java.io.File(cacheDir,selected.key).apply {mkdirs()}.path,maxNumTokens=size))
                         try {
                             e.initialize()
                             contextSize=size
@@ -281,4 +303,3 @@ class Ark:Application() {
     }
     override fun onLowMemory() { super.onLowMemory(); release() }
 }
-
