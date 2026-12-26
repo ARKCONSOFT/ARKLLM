@@ -105,7 +105,7 @@ class Transfer: Service() {
             val start=pos
             var tick=0L
             c.inputStream.use { input ->
-                FileOutputStream(part,pos>0).use { out ->
+                FileOutputStream(part,pos>0).buffered(128*1024).use { out ->
                     val buf=ByteArray(256*1024)
                     while(pos<spec.bytes) {
                         currentCoroutineContext().ensureActive()

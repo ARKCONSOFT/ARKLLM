@@ -606,6 +606,14 @@ class Chat:Activity() {
     }
     private fun bottom() { scroll.post { scroll.scrollTo(0,scroll.getChildAt(0).height) } }
     private fun render(s:State,t:List<Turn>) {
+        // Progress ticks change only the status line and progress bar.
+        if(s.phase=="Download" && lastState?.phase=="Download" && lastState!=s && t===previous && !voice.active) {
+            modelInfo.text=ark.selected.title+"  •  "+s.line
+            progress.isIndeterminate=s.percent<0
+            if(s.percent>=0) progress.progress=s.percent
+            lastState=s
+            return
+        }
         if(s.phase=="Generating" && lastState==s && previous.size==t.size && t.isNotEmpty() &&
             previous.last().question==t.last().question && previous.last().answer!=t.last().answer &&
             (0 until t.lastIndex).all {previous[it]===t[it]}) {

@@ -19,6 +19,7 @@ class History(ctx:Context):SQLiteOpenHelper(ctx,"chat.db",null,1) {
         super.onOpen(db)
         val needsColumn=db.rawQuery("SELECT * FROM turns LIMIT 0",null).use {it.getColumnIndex("thread")<0}
         if(needsColumn) db.execSQL("ALTER TABLE turns ADD COLUMN thread TEXT NOT NULL DEFAULT 'legacy'")
+        db.execSQL("CREATE INDEX IF NOT EXISTS turns_thread_id ON turns(thread,id)")
     }
     fun listChats()=readableDatabase.rawQuery("SELECT thread,q FROM turns WHERE id IN (SELECT MIN(id) FROM turns GROUP BY thread) ORDER BY id DESC",null).use {
         buildList {while(it.moveToNext()) add(it.getString(0) to it.getString(1).take(50))}
@@ -35,10 +36,10 @@ const val SYSTEM="You are a helpful local assistant. Answer clearly in the user'
 // UTF-8 bytes conservatively budget text tokens, plus room for role markers.
 fun window(history:List<Turn>,q:String,instruction:String=SYSTEM,context:Int=2048,output:Int=512):List<Turn> {
     var left=context-output-96-instruction.toByteArray().size-q.toByteArray().size
-    return history.asReversed().filter { it.answer.isNotBlank() }.takeWhile {
+    return history.asReversed().asSequence().filter { it.answer.isNotBlank() }.takeWhile {
         left-=it.question.toByteArray().size+it.answer.toByteArray().size+32
         left>=0
-    }.reversed()
+    }.toList().asReversed()
 }
 
 class Ark:Application() {

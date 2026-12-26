@@ -7,6 +7,12 @@ db=sqlite3.connect(":memory:")
 db.execute(sql("CREATE TABLE turns"))
 db.execute("INSERT INTO turns(q,a) VALUES('previous','answer')")
 db.execute(sql("ALTER TABLE turns"))
+index=sql("CREATE INDEX IF NOT EXISTS turns_thread_id")
+db.execute(index)
+db.execute(index)
+plan=db.execute("EXPLAIN QUERY PLAN "+sql("SELECT q,a FROM turns"),("legacy",)).fetchall()
+assert any("turns_thread_id" in row[-1] for row in plan), plan
+assert not any("TEMP B-TREE" in row[-1] for row in plan), plan
 def recent(key): return db.execute(sql("SELECT q,a FROM turns"),(key,)).fetchall()[::-1]
 assert recent('legacy')==[('previous','answer')]
 assert not recent('new')
