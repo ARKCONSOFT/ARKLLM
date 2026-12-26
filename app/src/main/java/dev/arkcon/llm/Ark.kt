@@ -224,7 +224,7 @@ class Ark:Application() {
                         return@withContext
                     }
                     val persona=Persona.read(this@Ark)
-                    val base=if(spokenLanguage==null) SYSTEM else "Answer in $spokenLanguage in 1-3 short spoken sentences. Use plain text."
+                    val base=if(spokenLanguage==null) (if(ReplyGuard.english(q)) "Reply in English unless another language is requested. Answer directly." else SYSTEM) else "Answer in $spokenLanguage in 1-3 short spoken sentences. Use plain text."
                     val prefs=getSharedPreferences("work",MODE_PRIVATE)
                     val memory=memoryPrompt(prefs.getString("profile","").orEmpty(),prefs.getString("rules","").orEmpty())
                     val typed=spokenLanguage==null && !isolated
@@ -236,23 +236,25 @@ class Ark:Application() {
                         answer=saved
                         return@withContext
                     }
-                    for(pass in 0..1) {
+                    var retry=false
+                    for(pass in 0..2) {
                         if(stopped) break
                         val extending=answer.isNotEmpty()
                         val prompt=if(extending) continuation(q,answer) else q
-                        val style=if(spokenLanguage==null) " Finish your last sentence. Use natural Malayalam when requested." else ""
+                        val style=if(spokenLanguage==null) " Finish your last sentence." else ""
                         val budget=contextSize-608-prompt.toByteArray().size
                         val personalized=persona.instruction(base,budget)
-                        val system=if(typed) Drafting.instructions(q,lessons,memory,personalized,style,budget)
+                        val system=if(retry) base else if(typed) Drafting.instructions(q,lessons,memory,personalized,style,budget)
                             else listOf(personalized+memory,personalized,base).first {it.toByteArray().size<=budget}
                         val limit=replyLimit(contextSize,(system+prompt).toByteArray().size,spokenLanguage!=null)
                             .let { if(persona.level==0 && channel=="General" && !isolated) minOf(it,384) else it }
-                        val prior=window(if(isolated || extending) emptyList() else old.filterNot { Sales.sensitive(it.question) },prompt,system,contextSize,limit)
+                        val prior=window(if(isolated || extending || retry) emptyList() else old.filterNot { Sales.sensitive(it.question) || ReplyGuard.invalid(it.question,it.answer) },prompt,system,contextSize,limit)
                             .flatMap { listOf(Message.user(it.question),Message.model(it.answer)) }
                         val config=ConversationConfig(systemInstruction=Contents.of(system),initialMessages=prior,
-                            samplerConfig=SamplerConfig(topK=40,topP=0.9,temperature=if(channel=="General") 0.7 else 0.25),maxOutputToken=limit)
+                            samplerConfig=SamplerConfig(topK=40,topP=0.9,temperature=if(channel=="General" && !retry) 0.45 else 0.25),maxOutputToken=limit)
                         val before=answer
                         val part=StringBuilder()
+                        var rejected=false
                         var events=0
                         var nextPaint=0L
                         if(extending) status.value=State("Generating","Continuing reply…")
@@ -260,10 +262,17 @@ class Ark:Application() {
                             runner.createConversation(config).use { c ->
                                 active=c
                                 try {
-                                    if(!stopped) c.sendMessageStream(prompt).collect { chunk ->
+                                    if(!stopped) c.sendMessageStream(prompt,
+                                        repetitionPenaltyConfig=RepetitionPenaltyConfig(1.08f),
+                                        noRepeatNgramConfig=if(retry) NoRepeatNgramConfig(8) else null
+                                    ).takeWhile { chunk ->
                                         if(stopped) { c.cancelProcess(); throw CancellationException() }
                                         events++
                                         part.append(chunk.contents.toString())
+                                        rejected=ReplyGuard.looping(part.toString())
+                                        if(rejected) c.cancelProcess()
+                                        !rejected
+                                    }.collect {
                                         val now=android.os.SystemClock.uptimeMillis()
                                         if(events==1 || now>=nextPaint) {
                                             turns.value=old+Turn(q,if(extending) before+" "+part else part.toString())
@@ -272,12 +281,31 @@ class Ark:Application() {
                                     }
                                 } finally { active=null }
                             }
-                        } finally { answer=appendReply(before,part.toString()) }
+                        } catch(t:Exception) {
+                            if(!rejected || stopped) throw t
+                        }
+                        if(stopped) break
+                        if(rejected || ReplyGuard.invalid(q,part.toString(),spokenLanguage)) {
+                            turns.value=old+Turn(q,before)
+                            if(retry) {
+                                if(extending && !resume) break
+                                throw IllegalStateException("Invalid reply. Try a new chat or switch models.")
+                            }
+                            retry=true
+                            continue
+                        }
+                        answer=appendReply(before,part.toString())
                         if(channel=="WhatsApp" && !extending) answer=Drafting.clean(answer)
-                        if(extending || stopped || spokenLanguage!=null || !probablyCut(answer,events,limit)) break
+                        if(retry || extending || stopped || spokenLanguage!=null || !probablyCut(answer,events,limit)) break
                     }
                 }
             } catch(t:Throwable) { if(!stopped) problem=t }
+            if(stopped || problem!=null || answer.isBlank()) {
+                turns.value=if(previous==null) old else old+previous
+                if(problem!=null) fail(problem) else ready()
+                complete?.invoke(null)
+                return@launch
+            }
             val turn=Turn(q,answer.toString())
             turns.value=old+turn
             try { withContext(Dispatchers.IO) { db.save(turn,previous) } }
@@ -304,3 +332,4 @@ class Ark:Application() {
     }
     override fun onLowMemory() { super.onLowMemory(); release() }
 }
+
