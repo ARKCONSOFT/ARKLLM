@@ -1,3 +1,13 @@
+# ARK ONE. 4.0.0 • Personal Secretary
+
+Open ⋮ → Assistant → Personal Secretary. Try Paste a message first. Load Gemma to generate a local draft. Busy and missed-call templates work offline without the model. Copy puts text on the Android clipboard.
+
+Optional notification access is broad. Grant only if comfortable, then reopen Secretary. Only active WhatsApp or WhatsApp Business MessagingStyle messages with a direct reply action and no group markers are listed. Verify recipient and text before approving. A changed notification requires another review. Android accepting a reply does not guarantee delivery. Revoke in Android Notification access settings.
+
+No background auto-send, call capture, automatic call answering or Business API integration. English keyword and numeric checks are limited. Always check factual commitments, especially in other languages. Drafting does not use chat history, memory or voice. No notification archive.
+
+Device checks before rollout: verify existing chats and model after upgrade, locked-screen privacy, no access by default, revoked access, group exclusion, changed message rejection, busy reply, and one approved send to a test contact. Keep existing data if Android rejects an update.
+
 # ARK ONE. 3.0.0 — Personal Intelligence
 
 Install the signed main build over 2.3.2. Version code 300. Keep the existing app data and local model intact; do not uninstall or reset storage.

@@ -63,6 +63,7 @@ class Chat:Activity() {
     private var lastState:State?=null
     private var previous=listOf<Turn>()
     private var last:TextView?=null
+    private var secretaryDialog:android.app.Dialog?=null
     private var navigation:android.app.Dialog?=null
     private var searchDialog:android.app.AlertDialog?=null
     private val networkPrefs by lazy {getSharedPreferences("web",MODE_PRIVATE)}
@@ -226,6 +227,7 @@ class Chat:Activity() {
                 row("New chat",canSwitch()) {chooseChat(java.util.UUID.randomUUID().toString(),true)}
                 row("Chat history",close=false) {renderPage("history")}
                 heading("Assistant")
+                row("Personal Secretary",!voice.active && !pdf.busy) { secretaryDialog=secretary(ark) }
                 row("Personality",!voice.active && ark.status.value.phase!="Generating") {
                     editor=profileEditor(person) {person=it;render(ark.status.value,ark.turns.value)}
                 }
@@ -733,6 +735,7 @@ class Chat:Activity() {
     }
     override fun onStop() {
         foreground=false;authorized=false
+        secretaryDialog?.dismiss();secretaryDialog=null
         navigation?.dismiss();navigation=null
         searchDialog?.dismiss();searchDialog=null
         editor?.dismiss();editor=null
