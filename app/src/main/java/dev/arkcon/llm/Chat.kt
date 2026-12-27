@@ -74,6 +74,17 @@ class Chat:Activity() {
     private var last:TextView?=null
     private var secretaryDialog:android.app.Dialog?=null
     private var navigation:android.app.Dialog?=null
+    private var navigationPage:MenuPage?=null
+    private var pendingNavigation:MenuPage?=null
+    private var navigationRefresh:(()->Unit)?=null
+    private fun busyReason(requireReady:Boolean):String? = menuBusyReason(
+        ark.status.value.phase,voice.active,pdf.busy,requireReady)
+    private fun restoreNavigationIfAllowed() {
+        if(!canPresentPdf() || !::input.isInitialized) return
+        val target=pendingNavigation ?: return
+        pendingNavigation=null
+        input.post {if(canPresentPdf() && navigation==null) showNavigation(target)}
+    }
     private val settingsWork by lazy {WorkTools(this,pdf)}
     private var searchDialog:android.app.AlertDialog?=null
     private val networkPrefs by lazy {getSharedPreferences("web",MODE_PRIVATE)}
@@ -97,6 +108,9 @@ class Chat:Activity() {
 
     // Navigation is an overlay, not another activity. All offline chat state stays in place.
     private inner class SideDialog:android.app.Dialog(this@Chat) {
+        var navigateBack:()->Unit={dismiss()}
+        @Deprecated("Legacy back on Android 12")
+        override fun onBackPressed()=navigateBack()
         private var startX=0f
         private var startY=0f
         override fun dispatchTouchEvent(event:MotionEvent):Boolean {
@@ -162,75 +176,92 @@ class Chat:Activity() {
         runCatching {startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url)))}
             .onFailure {Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show()}
     }
-    private fun showNavigation(initial:String="menu") {
+    private fun showNavigation(initial:MenuPage=MenuPage.MAIN) {
         if(!canPresentPdf()) return
         navigation?.dismiss()
         val dialog=SideDialog()
         val holder=FrameLayout(this)
+        var scrollPosition=0
+        var lastScroll:ScrollView?=null
+        var renderedSignature=""
         dialog.setContentView(holder)
         dialog.setCanceledOnTouchOutside(true)
         navigation=dialog
-        dialog.setOnDismissListener {if(navigation===dialog) navigation=null}
+        dialog.setOnDismissListener {if(navigation===dialog) {
+            navigation=null;navigationPage=null;navigationRefresh=null
+        }}
         var renderId=0
-        var main:View?=null
-        fun canSwitch()=ark.status.value.phase=="Ready" && !voice.active && !pdf.busy
+        fun canSwitch()=busyReason(true)==null
+        fun signature()=listOf(ark.status.value.phase,voice.active,pdf.busy,ark.selected,
+            ark.performance,voice.readAloud,gate.enabled,webEnabled).joinToString("|")
         fun toast(message:String)=Toast.makeText(this,message,Toast.LENGTH_LONG).show()
-        fun renderPage(page:String) {
-            ++renderId
+        fun renderPage(page:MenuPage,refresh:Boolean=false) {
+            val stamp=++renderId
+            scrollPosition=if(refresh) lastScroll?.scrollY ?: 0 else 0
+            navigationPage=page
+            renderedSignature=signature()
             val root=column().apply {
                 setBackgroundColor(Color.rgb(10,10,12))
                 setPadding(dp(12),dp(8),dp(12),dp(5))
             }
             val head=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
-            if(page!="menu") head.addView(iconButton("back","Back") {renderPage(if(page=="plugins") "app" else "menu")},dp(40),dp(48))
+            if(page!=MenuPage.MAIN) head.addView(iconButton("back","Back") {renderPage(MenuPage.MAIN)},dp(40),dp(48))
             head.addView(label("",21).apply {
-                text=when(page) {"menu"->wordmark();"model"->"Model Settings";"app"->"App Settings";"plugins"->"Plugins & Integrations";else->"About"}
+                text=if(page==MenuPage.MAIN) wordmark() else page.title
                 setTypeface(null,Typeface.BOLD);gravity=Gravity.CENTER_VERTICAL
                 setPadding(dp(6),0,0,0);maxLines=2
             },LinearLayout.LayoutParams(0,-2,1f))
             head.addView(iconButton("close","Close") {dialog.dismiss()},dp(40),dp(48))
             root.addView(head,-1,dp(58))
+            root.addView(cfd(),-1,maxOf(1,dp(1)))
             val list=column().apply {setPadding(dp(4),dp(4),dp(4),dp(6))}
-            val scroll=ScrollView(this).apply {isFillViewport=page=="about";addView(list,-1,-2)}
+            val scroll=ScrollView(this).apply {isFillViewport=page==MenuPage.ABOUT;addView(list,-1,-2)}
+            lastScroll=scroll
             root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
             fun divider()=list.addView(cfd(),LinearLayout.LayoutParams(-1,dp(1)).apply {topMargin=dp(7);bottomMargin=dp(7)})
             fun heading(name:String) {
                 list.addView(label(name,12,muted).apply {setPadding(dp(6),dp(12),dp(6),dp(4))},-1,-2)
             }
-            fun row(name:CharSequence,icon:String?=null,enabled:Boolean=true,close:Boolean=true,size:Int=16,arrow:Boolean=true,action:()->Unit) {
+            fun row(name:CharSequence,icon:String?=null,enabled:Boolean=true,close:Boolean=true,size:Int=16,arrow:Boolean=true,value:String?=null,requireReady:Boolean?=null,action:()->Unit) {
+                val reason=requireReady?.let {busyReason(it)}
+                val allowed=enabled && reason==null
                 val line=LinearLayout(this).apply {
-                    gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(48)
+                    gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(56)
                     setPadding(dp(2),dp(4),dp(2),dp(4))
-                    isEnabled=enabled;alpha=if(enabled) 1f else .48f;isFocusable=enabled
+                    isEnabled=allowed;alpha=if(allowed) 1f else .48f;isFocusable=allowed
                     setBackgroundResource(android.R.drawable.list_selector_background)
-                    if(enabled) setOnClickListener {if(close) dialog.dismiss();action()}
+                    if(allowed) setOnClickListener {
+                        if(!canPresentPdf()) {dialog.dismiss();return@setOnClickListener}
+                        val blocked=requireReady?.let {busyReason(it)}
+                        if(blocked!=null) {toast(blocked);renderPage(page,true);return@setOnClickListener}
+                        if(close) dialog.dismiss()
+                        action()
+                    }
                 }
                 if(icon!=null) line.addView(ImageView(this).apply {
                     setImageResource(resources.getIdentifier("ic_"+icon,"drawable",packageName))
                     setColorFilter(muted);scaleType=ImageView.ScaleType.CENTER
                 },dp(34),dp(36))
-                line.addView(label("",size).apply {
-                    text=name;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(5),0,dp(3),0)
+                val words=column().apply {setPadding(dp(5),0,dp(3),0)}
+                words.addView(label("",size).apply {
+                    text=name;gravity=Gravity.CENTER_VERTICAL
                     if(size==19) setTypeface(null,Typeface.BOLD)
-                },LinearLayout.LayoutParams(0,-2,1f))
+                },-1,-2)
+                (reason ?: value)?.let {detail->words.addView(label(detail,13,muted),-1,-2)}
+                line.addView(words,LinearLayout.LayoutParams(0,-2,1f))
                 if(arrow) line.addView(label("›",21,muted),dp(15),-2)
                 list.addView(line,-1,-2)
             }
             fun textLine(value:String)=list.addView(label(value,13,muted).apply {setPadding(dp(8),dp(6),dp(8),dp(9))},-1,-2)
-            fun menuTitle(name:String,icon:String) {
-                val line=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(48);setPadding(dp(2),dp(4),dp(2),dp(4))}
-                line.addView(ImageView(this).apply {
-                    setImageResource(resources.getIdentifier("ic_"+icon,"drawable",packageName));setColorFilter(muted);scaleType=ImageView.ScaleType.CENTER
-                },dp(34),dp(36))
-                line.addView(label(name,19).apply {setTypeface(null,Typeface.BOLD);setPadding(dp(5),0,dp(3),0)},LinearLayout.LayoutParams(0,-2,1f))
-                list.addView(line,-1,-2)
-            }
             fun modelPicker() {
                 if(voice.active || pdf.busy || !LocalModel.selectable(ark.status.value.phase)) {toast("Finish the current task before switching models.");return}
                 val options=LocalModel.entries
                 val labels=options.map {it.title+" • "+if(java.io.File(noBackupFilesDir,it.filename).length()==it.bytes) "On device" else it.storage}.toTypedArray()
                 android.app.AlertDialog.Builder(this).setTitle("Local models")
-                    .setSingleChoiceItems(labels,options.indexOf(ark.selected)) {d,i->d.dismiss();ark.selectModel(options[i])}
+                    .setSingleChoiceItems(labels,options.indexOf(ark.selected)) {d,i->
+                        d.dismiss();if(canPresentPdf() && busyReason(false)==null) ark.selectModel(options[i])
+                        else toast("Finish the current task before switching models.")
+                    }
                     .setNegativeButton("Cancel",null).showSecure()
             }
             fun selectPersonality() {
@@ -240,6 +271,7 @@ class Chat:Activity() {
                     .setItems(arrayOf("Use personality 1 • "+names[0]+if(active==0) " (active)" else "",
                         "Use personality 2 • "+names[1]+if(active==1) " (active)" else "",
                         "Edit personality 1 • "+names[0],"Edit personality 2 • "+names[1])) {_,i->
+                        if(!canPresentPdf() || busyReason(false)!=null) {toast("Finish the current task first.");return@setItems}
                         if(i<2) {
                             Persona.select(this,i)
                             person=Persona.read(this);render(ark.status.value,ark.turns.value)
@@ -252,104 +284,109 @@ class Chat:Activity() {
             fun systemIntent(action:String,uri:android.net.Uri?=null) {
                 runCatching {startActivity(android.content.Intent(action,uri))}.onFailure {toast("Not available on this device")}
             }
+            val responseLengths=arrayOf("Automatic","128 tokens","256 tokens","512 tokens")
+            val performancePrefs=getSharedPreferences("performance",MODE_PRIVATE)
+            val sizes=arrayOf("Compact","Standard","Large")
+            val appearancePrefs=getSharedPreferences("appearance",MODE_PRIVATE)
+            fun toggle(name:String,icon:String,on:Boolean,flip:()->Unit) {
+                row(name,icon,close=false,arrow=false,value=if(on) "On" else "Off") {
+                    flip();if(navigation===dialog) renderPage(page,true)
+                }
+            }
             when(page) {
-                "menu" -> {
-                    row("New chat","new",canSwitch(),size=19,arrow=false) {chooseChat(java.util.UUID.randomUUID().toString(),true)}
+                MenuPage.MAIN -> {
+                    row("New chat","new",size=19,arrow=false,requireReady=true) {chooseChat(java.util.UUID.randomUUID().toString(),true)}
+                    row("Chat history","history",size=19,requireReady=true,close=false) {renderPage(MenuPage.HISTORY)}
                     divider()
-                    menuTitle("Chat history","history")
+                    row("Work tools","settings",close=false) {renderPage(MenuPage.TOOLS)}
+                    row("Models","assistant",close=false,value=ark.selected.title) {renderPage(MenuPage.MODELS)}
+                    row("Settings","sliders",close=false) {renderPage(MenuPage.SETTINGS)}
+                    divider()
+                    row("About","info",close=false) {renderPage(MenuPage.ABOUT)}
+                }
+                MenuPage.HISTORY -> {
                     val feedback=label("Loading chats…",14,muted).apply {setPadding(dp(8),dp(12),dp(8),dp(12))}
                     list.addView(feedback)
                     ui.launch {
                         val chats=try {ark.chatSummaries()} catch(e:Exception) {feedback.text="Unable to read chats.";return@launch}
-                        if(navigation!==dialog || main!==root) return@launch
+                        if(navigation!==dialog || stamp!=renderId || !canPresentPdf()) return@launch
                         list.removeView(feedback)
                         if(chats.isEmpty()) {feedback.text="No saved chats yet.";list.addView(feedback)}
                         var group=""
                         for(chat in chats) {
                             val date=historyGroup(chat.time)
                             if(date!=group) {heading(date);group=date}
-                            row(chat.title.ifBlank { "Untitled chat" },enabled=canSwitch(),arrow=false,size=15){chooseChat(chat.id)}
+                            row(chat.title.ifBlank {"Untitled chat"},requireReady=true,arrow=false,size=15) {chooseChat(chat.id)}
                         }
                     }
                 }
-                "model" -> {
-                    row(ark.selected.title,"assistant",close=true) {modelPicker()}
-                    textLine(ark.status.value.line)
-                    divider()
-                    row("Model Manager","assistant") {modelPicker()}
-                    row("Performance","speed") {
+                MenuPage.TOOLS -> {
+                    row("Personal Secretary","person",enabled=!voice.active && !pdf.busy) {secretaryDialog=secretary(ark)}
+                    row("Sales drafts","new") {salesExamples()}
+                    row("PDF","rules",enabled=!pdf.busy) {pdf.show()}
+                }
+                MenuPage.MODELS -> {
+                    row("Model Manager","assistant",value=ark.selected.title,requireReady=false) {modelPicker()}
+                    row("Performance","speed",value=ark.performance.title,requireReady=false) {
                         val modes=PerformanceMode.entries
                         android.app.AlertDialog.Builder(this).setTitle("Performance mode")
-                            .setSingleChoiceItems(modes.map {it.title}.toTypedArray(),modes.indexOf(ark.performance)) {d,i->d.dismiss();ark.setPerformance(modes[i])}
-                            .setNegativeButton("Cancel",null).showSecure()
+                            .setSingleChoiceItems(modes.map {it.title}.toTypedArray(),modes.indexOf(ark.performance)) {d,i->
+                                d.dismiss();if(canPresentPdf() && busyReason(false)==null) ark.setPerformance(modes[i])
+                                else toast("Finish the current task before changing performance.")
+                            }.setNegativeButton("Cancel",null).showSecure()
                     }
-                    divider()
-                    row("Personality","person",enabled=!voice.active && ark.status.value.phase!="Generating") {selectPersonality()}
-                    row("Memory","memory") {settingsWork.open(8)}
-                    row("Rules & Instructions","rules") {settingsWork.open(8)}
-                    row("Saved corrections","teach") {learning.list()}
-                    divider()
-                    row("Generation Settings","sliders") {
-                        val prefs=getSharedPreferences("performance",MODE_PRIVATE)
-                        val modes=arrayOf("Automatic","128 tokens","256 tokens","512 tokens")
+                    row("Response length","sliders",value=responseLengths[performancePrefs.getInt("limitChoice",0).coerceIn(0,3)]) {
                         android.app.AlertDialog.Builder(this).setTitle("Maximum response length")
-                            .setSingleChoiceItems(modes,prefs.getInt("limitChoice",0).coerceIn(0,3)) {d,i->prefs.edit().putInt("limitChoice",i).apply();d.dismiss()}
-                            .setNegativeButton("Cancel",null).showSecure()
+                            .setSingleChoiceItems(responseLengths,performancePrefs.getInt("limitChoice",0).coerceIn(0,3)) {d,i->
+                                performancePrefs.edit().putInt("limitChoice",i).apply();d.dismiss()
+                            }.setNegativeButton("Cancel",null).showSecure()
                     }
-                    row("Model Diagnostics","activity") {
+                    row("Diagnostics","activity") {
                         android.app.AlertDialog.Builder(this).setTitle("Model diagnostics")
                             .setMessage(ark.diagnostics()).setPositiveButton("OK",null).showSecure()
                     }
                 }
-                "app" -> {
-                    row("Appearance","sliders") {
-                        val prefs=getSharedPreferences("appearance",MODE_PRIVATE)
-                        val sizes=arrayOf("Compact","Standard","Large")
+                MenuPage.SETTINGS -> {
+                    heading("Assistant")
+                    row("Personality","person",requireReady=false) {selectPersonality()}
+                    row("Memory & rules","memory") {settingsWork.open(8)}
+                    row("Saved corrections","teach") {learning.list()}
+                    divider()
+                    heading("Display & voice")
+                    row("Text size","sliders",value=sizes[appearancePrefs.getInt("font",1).coerceIn(0,2)]) {
                         android.app.AlertDialog.Builder(this).setTitle("Message text size")
-                            .setSingleChoiceItems(sizes,prefs.getInt("font",1).coerceIn(0,2)) {d,i->
-                                prefs.edit().putInt("font",i).apply();d.dismiss();recreate()
+                            .setSingleChoiceItems(sizes,appearancePrefs.getInt("font",1).coerceIn(0,2)) {d,i->
+                                appearancePrefs.edit().putInt("font",i).apply();d.dismiss();recreate()
                             }.setNegativeButton("Cancel",null).showSecure()
                     }
-                    row("Voice & Audio","speaker",!voice.active) {voice.options()}
-                    val speaker=Switch(this).apply {
-                        text="Speaker";textSize=16f;setTextColor(Color.WHITE);minHeight=dp(48)
-                        setPadding(dp(8),0,dp(6),0);isChecked=voice.readAloud
-                        setOnCheckedChangeListener {_,checked->voice.readAloud=checked}
-                    }
-                    list.addView(speaker,-1,-2)
+                    row("Voice & audio","speaker",enabled=!voice.active) {voice.options()}
+                    toggle("Read aloud","speaker",voice.readAloud) {voice.readAloud=!voice.readAloud}
                     divider()
-                    row("Plugins & Integrations","settings",close=false) {renderPage("plugins")}
-                    row("Notifications","bell") {
-                        runCatching {startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}.onFailure {toast("Not available on this device")}
-                    }
-                    row("App Lock: "+(if(gate.enabled) "On" else "Off"),"rules") {
+                    heading("Privacy & data")
+                    row("App lock","rules",value=if(gate.enabled) "On" else "Off") {
                         authenticate(if(gate.enabled) AppLockGate.Purpose.DISABLE else AppLockGate.Purpose.ENABLE)
                     }
-                    textLine("Requires your fingerprint or device PIN, pattern or password to change.")
-                    row("Privacy & Permissions","rules") {systemIntent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+packageName))}
-                    row("Storage & Data","memory") {
+                    textLine("Device authentication required to change App Lock.")
+                    toggle("Web search","globe",webEnabled) {webEnabled=!webEnabled}
+                    textLine("Offline by default. Search opens your browser only after confirmation.")
+                    row("Storage","memory") {
                         val used=LocalModel.entries.sumOf {java.io.File(noBackupFilesDir,it.filename).length()}
                         android.app.AlertDialog.Builder(this).setTitle("Local storage")
                             .setMessage("Model files: %.2f GB\nFree storage: %.2f GB\nChats and memory are kept on this device. Existing model files are not removed during upgrades.".format(used/1e9,noBackupFilesDir.usableSpace/1e9))
                             .setPositiveButton("OK",null).showSecure()
                     }
+                    row("Permissions","rules") {systemIntent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+packageName))}
                     divider()
-                    val web=Switch(this).apply {text="Web Search";textSize=16f;setTextColor(Color.WHITE);minHeight=dp(48);isChecked=webEnabled
-                        setPadding(dp(8),0,dp(6),0);setOnCheckedChangeListener {_,checked->webEnabled=checked}}
-                    list.addView(web,-1,-2)
-                    textLine("Offline by default. Online search opens the browser only after confirmation.")
-                    row("System","settings") {systemIntent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+packageName))}
+                    heading("System")
+                    row("Notifications","bell") {
+                        runCatching {startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}.onFailure {toast("Not available on this device")}
+                    }
                 }
-                "plugins" -> {
-                    row("Personal Secretary","person",!voice.active && !pdf.busy) {secretaryDialog=secretary(ark)}
-                    row("Sales drafts","new") {salesExamples()}
-                    row("Tools, memory & PDFs","rules") {pdf.show()}
-                }
-                "about" -> {
+                MenuPage.ABOUT -> {
                     list.gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                     list.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
-                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.1.6" to 14,
+                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.2.1" to 14,
                         "Formerly ARK LLM." to 13,"Developed by ARKCON & ChatGPT" to 13)) {
                         list.addView(label("",size).apply {text=value;gravity=Gravity.CENTER;setPadding(0,dp(5),0,dp(5))},-1,-2)
                     }
@@ -364,11 +401,6 @@ class Chat:Activity() {
                 }
             }
             val footer=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
-            if(page=="menu") {
-                footer.addView(iconButton("assistant","Model Settings") {renderPage("model")},dp(45),dp(48))
-                footer.addView(iconButton("settings","App Settings") {renderPage("app")},dp(45),dp(48))
-                footer.addView(iconButton("info","About") {renderPage("about")},dp(45),dp(48))
-            }
             footer.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
             footer.addView(label("",14,muted).apply {
                 text=android.text.SpannableString("arkcon").apply {setSpan(android.text.style.ForegroundColorSpan(accent),3,4,33)}
@@ -377,13 +409,18 @@ class Chat:Activity() {
             root.addView(cfd(),-1,dp(1))
             root.addView(footer,-1,dp(54))
             holder.removeAllViews()
-            if(page=="menu") {main=root;holder.addView(root,-1,-1)}
-            else {
-                main?.let {holder.addView(it,-1,-1)}
-                holder.addView(View(this).apply {setBackgroundColor(0x88000000.toInt());setOnClickListener {renderPage("menu")}},-1,-1)
-                val width=(resources.displayMetrics.widthPixels*.8f*.8f).toInt()
-                holder.addView(root,FrameLayout.LayoutParams(width,-1,Gravity.RIGHT))
-            }
+            holder.addView(root,-1,-1)
+            val restoreY=scrollPosition
+            if(restoreY>0) scroll.post {scroll.scrollTo(0,restoreY)}
+            dialog.navigateBack={if(page==MenuPage.MAIN) dialog.dismiss() else renderPage(MenuPage.MAIN)}
+        }
+        if(Build.VERSION.SDK_INT>=33) dialog.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT
+        ) {dialog.navigateBack()}
+        navigationRefresh={
+            val active=navigationPage
+            if(navigation===dialog && active!=null && renderedSignature!=signature() && canPresentPdf())
+                renderPage(active,true)
         }
         renderPage(initial)
         dialog.showSecure()
@@ -418,9 +455,18 @@ class Chat:Activity() {
         override fun setColorFilter(filter:ColorFilter?) {ink.colorFilter=filter}
         override fun getOpacity()=PixelFormat.TRANSLUCENT
     }
-    private fun pulse(target:View,on:Boolean) {
+    private val composerSilver=Color.rgb(185,191,199)
+    private val composerInk=Color.rgb(24,27,31)
+    private fun roundedControl():android.graphics.drawable.Drawable {
+        val circle=GradientDrawable().apply {shape=GradientDrawable.OVAL;setColor(composerSilver)}
+        val ripple=android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x40000000),circle,null)
+        return android.graphics.drawable.InsetDrawable(ripple,dp(3),dp(3),dp(3),dp(3))
+    }
+    private fun pulse(target:View,on:Boolean,rounded:Boolean=true) {
         if(on && target.background !is Processing) target.background=Processing()
-        if(!on && target.background is Processing) target.background=null
+        if(!on && rounded && target.background !is android.graphics.drawable.InsetDrawable) target.background=roundedControl()
+        if(!on && !rounded) target.background=null
     }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -431,6 +477,7 @@ class Chat:Activity() {
         opening=savedInstanceState?.getBoolean("opening") ?: true
         pdf=PdfPlugin(this,ui)
         pdf.restore(savedInstanceState)
+        pendingNavigation=MenuPage.restore(savedInstanceState?.getString("ark_menu_page"))
         window.setDecorFitsSystemWindows(false)
         voice=Voice(this,ark) { render(ark.status.value,ark.turns.value) }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -532,8 +579,10 @@ class Chat:Activity() {
         }
         mic=ImageButton(this).apply {
             setImageDrawable(getDrawable(resources.getIdentifier("i_mic","drawable",packageName)))
-            setColorFilter(Color.BLACK)
-            background=null
+            setColorFilter(composerInk)
+            background=roundedControl()
+            scaleType=ImageView.ScaleType.CENTER
+            setPadding(0,0,0,0)
             contentDescription="Start voice chat"
             setOnClickListener {
                 if(voice.active) voice.finish()
@@ -562,9 +611,10 @@ class Chat:Activity() {
         }
         field.addView(input,FrameLayout.LayoutParams(-1,-2))
         bar.addView(field,LinearLayout.LayoutParams(0,-2,1f))
-        bar.addView(mic,dp(48),dp(50))
+        bar.addView(mic,dp(48),dp(48))
         action=Button(this).apply {
-            isAllCaps=false;setTextColor(Color.BLACK);background=null
+            isAllCaps=false;setTextColor(composerInk);background=roundedControl()
+            minimumWidth=0;minimumHeight=0;minWidth=0;minHeight=0
             setPadding(0,0,0,0);gravity=Gravity.CENTER;stateListAnimator=null
             setOnClickListener {
                 if(voice.active) { voice.finish();return@setOnClickListener }
@@ -592,7 +642,7 @@ class Chat:Activity() {
                 }
             }
         }
-        bar.addView(action,LinearLayout.LayoutParams(-2,dp(50)))
+        bar.addView(action,LinearLayout.LayoutParams(-2,dp(48)))
         activityDivider=ActivityDivider(this).apply {
             addView(bar,LinearLayout.LayoutParams(-1,-2))
         }
@@ -677,6 +727,7 @@ class Chat:Activity() {
         outState.putBoolean("opening",opening)
         outState.putInt("hour",openingHour)
         pdf.save(outState)
+        (navigationPage ?: pendingNavigation)?.let {outState.putString("ark_menu_page",it.name)}
         super.onSaveInstanceState(outState)
     }
     fun canPresentPdf()=gate.canAccess && !isFinishing && !isDestroyed
@@ -706,6 +757,7 @@ class Chat:Activity() {
     private fun bottom() { scroll.post { scroll.scrollTo(0,scroll.getChildAt(0).height) } }
     private fun render(s:State,t:List<Turn>) {
         activityDivider.update(s.phase, s.phase=="Generating" && t.lastOrNull()?.answer.isNullOrEmpty())
+        navigationRefresh?.invoke()
         // Progress ticks change only the status line and progress bar.
         if(s.phase=="Download" && lastState?.phase=="Download" && lastState!=s && t===previous && !voice.active) {
             modelInfo.text=ark.selected.title+"  •  "+s.line
@@ -755,10 +807,10 @@ class Chat:Activity() {
         mic.contentDescription=if(voice.active) "End voice chat" else "Start voice chat"
         val listening=voice.active && listOf("Starting","Listening","Recognizing","Thinking").any {voice.phase.startsWith(it)}
         pulse(mic,listening)
-        mic.setColorFilter(if(listening) Color.BLACK else Color.WHITE)
-        pulse(action,s.phase=="Generating" && !voice.active)
-        action.setTextColor(if(action.background is Processing) Color.BLACK else Color.WHITE)
+        mic.setColorFilter(composerInk)
         val chat=s.phase=="Ready" || s.phase=="Generating"
+        pulse(action,s.phase=="Generating" && !voice.active,chat)
+        action.setTextColor(if(chat) composerInk else Color.WHITE)
         val setup=s.phase in listOf("Install","Download")
         progress.visibility=if(s.phase in listOf("Checking","Loading","Download","Closing")) View.VISIBLE else View.GONE
         progress.isIndeterminate=s.percent<0
@@ -778,7 +830,7 @@ class Chat:Activity() {
         action.visibility=if(chat || s.phase in listOf("Retry","Install","Idle")) View.VISIBLE else View.GONE
         bar.visibility=if(s.phase in listOf("Loading","Checking","Closing","Download")) View.VISIBLE else action.visibility
         val actionWidth=if(chat) dp(48) else -1
-        if(action.layoutParams.width!=actionWidth) action.layoutParams=LinearLayout.LayoutParams(actionWidth,dp(50))
+        if(action.layoutParams.width!=actionWidth) action.layoutParams=LinearLayout.LayoutParams(actionWidth,dp(48))
         if(previous.isEmpty() && t.isNotEmpty() && !chat) opening=false
         val greeting=chat && (t.isEmpty() || opening)
         welcome.visibility=if(greeting || setup || s.phase=="Retry") View.VISIBLE else View.GONE
@@ -834,7 +886,7 @@ class Chat:Activity() {
         content.visibility=if(access) View.VISIBLE else View.INVISIBLE
         content.importantForAccessibility=if(access) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         lockScreen.visibility=if(access) View.GONE else View.VISIBLE
-        if(access) ark.enter()
+        if(access) {ark.enter();restoreNavigationIfAllowed()}
     }
 
     private fun finishAuthentication() {
@@ -933,6 +985,7 @@ class Chat:Activity() {
     }
 
     override fun onPause() {
+        if(isChangingConfigurations) pendingNavigation=navigationPage ?: pendingNavigation
         gate.pause()
         if(gate.enabled || gate.pending!=null) {
             updateGateView()

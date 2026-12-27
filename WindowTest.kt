@@ -1,5 +1,14 @@
 package dev.arkcon.llm
 fun main() {
+    check(MenuPage.restore("SETTINGS")==MenuPage.SETTINGS)
+    check(MenuPage.restore("INVALID")==null && MenuPage.restore(null)==null)
+    check(menuBusyReason("Ready",false,false,true)==null)
+    check(menuBusyReason("Idle",false,false,true)!=null)
+    check(menuBusyReason("Idle",false,false,false)==null)
+    check(menuBusyReason("Generating",false,false,false)!=null)
+    check(menuBusyReason("Ready",true,false,false)!=null)
+    check(menuBusyReason("Ready",false,true,true)!=null)
+    println("Menu routes, restore and busy gates passed")
     // Both composer lines use one frame and center-symmetric bounds.
     for(phase in listOf("Checking","Loading","Download","Closing","Generating")) {
         val start=composerGlowFrame(phase,true,0L,true)
