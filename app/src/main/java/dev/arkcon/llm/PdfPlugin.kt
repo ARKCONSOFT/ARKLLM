@@ -137,7 +137,7 @@ class PdfPlugin(private val chat:Chat,private val ui:CoroutineScope) {
             enabled=checked;export.isEnabled=checked;ai.isEnabled=checked;last.isEnabled=checked
         }
         activeDialog=AlertDialog.Builder(chat).setTitle("Tools").setView(ScrollView(chat).apply {addView(root)})
-            .setNegativeButton("Close",null).show()
+            .setNegativeButton("Close",null).showSecure()
     }
     private fun prompt() {
         if(!enabled) return
@@ -159,7 +159,7 @@ class PdfPlugin(private val chat:Chat,private val ui:CoroutineScope) {
                 else field.error="Wait for the local AI to be ready and keep the request short. You can create a PDF manually without the model."
             }
         }
-        dialog.show()
+        dialog.showSecure()
     }
     fun edit(initial:String,title:String="ARK ONE. Document") {
         if(!enabled || busy || chat.isFinishing || chat.isDestroyed) return
@@ -195,7 +195,7 @@ class PdfPlugin(private val chat:Chat,private val ui:CoroutineScope) {
                 dialog.dismiss();prepare(draft)
             }
         }
-        dialog.show()
+        dialog.showSecure()
     }
     private fun prepare(draft:PdfCore.Draft) {
         if(busy) return

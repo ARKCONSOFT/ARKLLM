@@ -42,7 +42,7 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
             }.setPositiveButton("Voices") {_,_->voices.show()}
             .setNeutralButton("Test speaker") {_,_->
                 readOnce(if(ml) "നമസ്കാരം. ശബ്ദ പരിശോധന വിജയിച്ചു." else "Hello. This is a speaker test.")
-            }.setNegativeButton("Cancel",null).show()
+            }.setNegativeButton("Cancel",null).showSecure()
     }
     fun begin() {
         if(active || ark.status.value.phase!="Ready") return
@@ -80,7 +80,7 @@ class Voice(private val host:Activity,private val ark:Ark,private val update:()-
             .setPositiveButton("Voice settings") {_,_->
                 runCatching {host.startActivity(Intent("com.android.settings.TTS_SETTINGS"))}
                     .onFailure {toast("Search Android Settings for Text-to-speech.")}
-            }.setNegativeButton("Close",null).show()
+            }.setNegativeButton("Close",null).showSecure()
     }
     private fun play(id:Int,answer:String,fromMic:Boolean,once:Boolean=false,engine:String?=null) {
         if(!readAloud && !once) {finish();return}

@@ -3,13 +3,11 @@ package dev.arkcon.llm
 import android.app.*
 import android.content.*
 import android.graphics.Color
-import android.view.WindowManager
 import android.widget.*
 
 fun Chat.secretary(ark:Ark):Dialog {
     val host=this
     val dialog=Dialog(host,android.R.style.Theme_Material_NoActionBar)
-    dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     fun px(i:Int)=(resources.displayMetrics.density*i).toInt()
     val panel=LinearLayout(host).apply {
         orientation=LinearLayout.VERTICAL
@@ -93,6 +91,6 @@ fun Chat.secretary(ark:Ark):Dialog {
         button("Close"){dialog.dismiss()}
     }
     home()
-    dialog.show()
+    dialog.showSecure()
     return dialog
 }

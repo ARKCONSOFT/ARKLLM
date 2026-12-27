@@ -18,7 +18,7 @@ class WorkTools(private val chat:Chat,private val pdf:PdfPlugin) {
         close()
         dialog=AlertDialog.Builder(chat).setTitle("Offline work tools")
             .setItems(Business.forms.map {it.name}.toTypedArray()) { _,i->open(i) }
-            .setNegativeButton("Close",null).show()
+            .setNegativeButton("Close",null).showSecure()
     }
     fun open(i:Int,previous:List<String>?=null) {
         close()
@@ -64,12 +64,12 @@ class WorkTools(private val chat:Chat,private val pdf:PdfPlugin) {
                             fields[0].setText(next.profile)
                             fields[1].setText(next.rules)
                             Toast.makeText(chat,"Review the fields and tap Save to confirm.",Toast.LENGTH_LONG).show()
-                        }.show().also {chat.trackLockDialog(it)}
+                        }.showSecure()
                 }
             }
         })
         val d=AlertDialog.Builder(chat).setTitle(form.name).setView(ScrollView(chat).apply {addView(box)})
-            .setNegativeButton("Cancel",null).setPositiveButton(if(memory) "Save" else "Run",null).show()
+            .setNegativeButton("Cancel",null).setPositiveButton(if(memory) "Save" else "Run",null).showSecure()
         dialog=d
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val input=fields.map {it.text.toString().trim()}
@@ -91,7 +91,7 @@ class WorkTools(private val chat:Chat,private val pdf:PdfPlugin) {
                             Toast.makeText(chat,"Copied",Toast.LENGTH_SHORT).show()
                         }
                     if(pdf.enabled) builder.setNeutralButton("PDF") {_,_->pdf.edit(share,form.name)}
-                    dialog=builder.show()
+                    dialog=builder.showSecure()
                 }
             } catch(e:Exception) { Toast.makeText(chat,e.message?:"Check the input.",Toast.LENGTH_LONG).show() }
         }

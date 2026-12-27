@@ -21,9 +21,8 @@ fun Chat.profileEditor(p:Persona,slot:Int=Persona.activeSlot(this),onSave:(Perso
     val name=field("Name",p.name,24)
     val traits=field("Characteristics",p.traits,500)
     label("Intelligence level")
-    val level=Spinner(this).apply {
-        adapter=ArrayAdapter(this@profileEditor,android.R.layout.simple_spinner_dropdown_item,Persona.levels)
-        setSelection(p.level);panel.addView(this,-1,pad*3)
+    val level=PrivateChoice(this,"Intelligence level",Persona.levels,p.level).apply {
+        panel.addView(this,-1,pad*3)
     }
     label("Changes response depth on the same local model.")
     val tone=field("Personality",p.tone,1320)
@@ -38,7 +37,7 @@ fun Chat.profileEditor(p:Persona,slot:Int=Persona.activeSlot(this),onSave:(Perso
             next.save(this,slot);dialog.dismiss();onSave(next)
         }
     }
-    dialog.show()
+    dialog.showSecure()
     return dialog
 }
 

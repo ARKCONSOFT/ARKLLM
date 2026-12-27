@@ -66,8 +66,7 @@ class Chat:Activity() {
         auxiliaryDialogs.removeAll {!it.isShowing}
         auxiliaryDialogs.add(dialog)
     }
-    private fun android.app.AlertDialog.Builder.showTracked():android.app.AlertDialog =
-        show().also {trackLockDialog(it)}
+
     private val learning by lazy { Learning(this) }
     private lateinit var replyActions:LinearLayout
     private var lastState:State?=null
@@ -125,7 +124,7 @@ class Chat:Activity() {
             .setView(query).setNegativeButton("Cancel",null).setPositiveButton("Search",null).create()
         searchDialog=dialog
         dialog.setOnDismissListener {if(searchDialog===dialog) searchDialog=null}
-        dialog.show()
+        dialog.showSecure()
         fun search() {
             val q=query.text.toString().trim()
             if(q.isEmpty()) {query.error="Enter a search query";return}
@@ -232,7 +231,7 @@ class Chat:Activity() {
                 val labels=options.map {it.title+" • "+if(java.io.File(noBackupFilesDir,it.filename).length()==it.bytes) "On device" else it.storage}.toTypedArray()
                 android.app.AlertDialog.Builder(this).setTitle("Local models")
                     .setSingleChoiceItems(labels,options.indexOf(ark.selected)) {d,i->d.dismiss();ark.selectModel(options[i])}
-                    .setNegativeButton("Cancel",null).showTracked()
+                    .setNegativeButton("Cancel",null).showSecure()
             }
             fun selectPersonality() {
                 val names=(0..1).map {Persona.read(this,it).name}.toTypedArray()
@@ -248,7 +247,7 @@ class Chat:Activity() {
                             val slot=i-2
                             editor=profileEditor(Persona.read(this,slot),slot) {person=Persona.read(this);render(ark.status.value,ark.turns.value)}
                         }
-                    }.setNegativeButton("Cancel",null).showTracked()
+                    }.setNegativeButton("Cancel",null).showSecure()
             }
             fun systemIntent(action:String,uri:android.net.Uri?=null) {
                 runCatching {startActivity(android.content.Intent(action,uri))}.onFailure {toast("Not available on this device")}
@@ -282,7 +281,7 @@ class Chat:Activity() {
                         val modes=PerformanceMode.entries
                         android.app.AlertDialog.Builder(this).setTitle("Performance mode")
                             .setSingleChoiceItems(modes.map {it.title}.toTypedArray(),modes.indexOf(ark.performance)) {d,i->d.dismiss();ark.setPerformance(modes[i])}
-                            .setNegativeButton("Cancel",null).showTracked()
+                            .setNegativeButton("Cancel",null).showSecure()
                     }
                     divider()
                     row("Personality","person",enabled=!voice.active && ark.status.value.phase!="Generating") {selectPersonality()}
@@ -295,11 +294,11 @@ class Chat:Activity() {
                         val modes=arrayOf("Automatic","128 tokens","256 tokens","512 tokens")
                         android.app.AlertDialog.Builder(this).setTitle("Maximum response length")
                             .setSingleChoiceItems(modes,prefs.getInt("limitChoice",0).coerceIn(0,3)) {d,i->prefs.edit().putInt("limitChoice",i).apply();d.dismiss()}
-                            .setNegativeButton("Cancel",null).showTracked()
+                            .setNegativeButton("Cancel",null).showSecure()
                     }
                     row("Model Diagnostics","activity") {
                         android.app.AlertDialog.Builder(this).setTitle("Model diagnostics")
-                            .setMessage(ark.diagnostics()).setPositiveButton("OK",null).showTracked()
+                            .setMessage(ark.diagnostics()).setPositiveButton("OK",null).showSecure()
                     }
                 }
                 "app" -> {
@@ -309,7 +308,7 @@ class Chat:Activity() {
                         android.app.AlertDialog.Builder(this).setTitle("Message text size")
                             .setSingleChoiceItems(sizes,prefs.getInt("font",1).coerceIn(0,2)) {d,i->
                                 prefs.edit().putInt("font",i).apply();d.dismiss();recreate()
-                            }.setNegativeButton("Cancel",null).showTracked()
+                            }.setNegativeButton("Cancel",null).showSecure()
                     }
                     row("Voice & Audio","speaker",!voice.active) {voice.options()}
                     val speaker=Switch(this).apply {
@@ -333,7 +332,7 @@ class Chat:Activity() {
                         val used=LocalModel.entries.sumOf {java.io.File(noBackupFilesDir,it.filename).length()}
                         android.app.AlertDialog.Builder(this).setTitle("Local storage")
                             .setMessage("Model files: %.2f GB\nFree storage: %.2f GB\nChats and memory are kept on this device. Existing model files are not removed during upgrades.".format(used/1e9,noBackupFilesDir.usableSpace/1e9))
-                            .setPositiveButton("OK",null).showTracked()
+                            .setPositiveButton("OK",null).showSecure()
                     }
                     divider()
                     val web=Switch(this).apply {text="Web Search";textSize=16f;setTextColor(Color.WHITE);minHeight=dp(48);isChecked=webEnabled
@@ -387,7 +386,7 @@ class Chat:Activity() {
             }
         }
         renderPage(initial)
-        dialog.show()
+        dialog.showSecure()
         dialog.window?.apply {
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);setDimAmount(.62f)
@@ -434,7 +433,7 @@ class Chat:Activity() {
         pdf.restore(savedInstanceState)
         window.setDecorFitsSystemWindows(false)
         voice=Voice(this,ark) { render(ark.status.value,ark.turns.value) }
-        if(gate.enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val wide=resources.configuration.screenWidthDp>=640
         val root=column().apply {
             setBackgroundColor(Color.BLACK)
@@ -647,7 +646,7 @@ class Chat:Activity() {
                     .setMessage("Replace the sample details. Preview checks the figures locally without saving them to chat.")
                     .setView(editor)
                     .setPositiveButton("Preview",null)
-                    .setNegativeButton("Cancel",null).show()
+                    .setNegativeButton("Cancel",null).showSecure()
                 historyDialog=dialog
                 dialog.getButton(-1).setOnClickListener {
                     val note=editor.text.toString().trim()
@@ -671,9 +670,9 @@ class Chat:Activity() {
                         }.create()
                     preview.setOnDismissListener { if(dialog.isShowing) historyDialog=dialog }
                     salesPreview=preview
-                    preview.show()
+                    preview.showSecure()
                 }
-            }.setNegativeButton("Close",null).show()
+            }.setNegativeButton("Close",null).showSecure()
     }
     private var salesPreview:android.app.AlertDialog?=null
     override fun onSaveInstanceState(outState:Bundle) {
@@ -850,9 +849,6 @@ class Chat:Activity() {
         }
         when(result) {
             AppLockGate.Result.APPLIED -> {
-                // Preserve the existing secure-window policy when the lock is enabled.
-                if(gate.enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 input.isSaveEnabled=!gate.enabled
                 lockMessage.text="Authentication required"
             }

@@ -62,14 +62,14 @@ class SpeechSettings(private val host:Activity,private val sample:(String)->Unit
                         .setSingleChoiceItems(speeds.map {it.toString()+"%"}.toTypedArray(),speeds.indexOf(speed)) { _,index->
                             prefs.edit().putInt("speed",speeds[index]).apply()
                             show()
-                        }.setNegativeButton("Back") {_,_->show()}.show()
+                        }.setNegativeButton("Back") {_,_->show()}.showSecure()
                 }
                 3->sample("നമസ്കാരം. മലയാളം വ്യക്തമായി കേൾക്കുന്നുണ്ടോ?")
                 4->sample("Hello. Can you hear this English voice clearly?")
                 else->runCatching {host.startActivity(Intent("com.android.settings.TTS_SETTINGS"))}
                     .onFailure {toast("Search Android settings for Text-to-speech.")}
             }
-        }.setNegativeButton("Close",null).show()
+        }.setNegativeButton("Close",null).showSecure()
     }
     private fun save(tag:String,id:String,voice:String) {
         prefs.edit().putString("engine."+tag,id).putString("voice."+tag,voice).apply()
@@ -82,18 +82,18 @@ class SpeechSettings(private val host:Activity,private val sample:(String)->Unit
             .setSingleChoiceItems(labels.toTypedArray(),ids.indexOf(engine(tag))) {d,i->
                 d.dismiss()
                 if(i==0) save(tag,"","") else chooseVoice(tag,ids[i])
-            }.setNegativeButton("Back") {_,_->show()}.show()
+            }.setNegativeButton("Back") {_,_->show()}.showSecure()
     }
     private fun chooseVoice(tag:String,id:String) {
         val wait=AlertDialog.Builder(host).setTitle(name(tag)).setMessage("Checking installed offline voices…")
-            .setNegativeButton("Cancel",null).show()
+            .setNegativeButton("Cancel",null).showSecure()
         current=wait
         wait.setOnDismissListener {release()}
         fun unavailable() {
             wait.dismiss()
             current=AlertDialog.Builder(host).setTitle("No offline voice found")
                 .setMessage("Download a "+name(tag)+" voice in the selected engine, then try again. Your selection has not changed.")
-                .setPositiveButton("Back") {_,_->show()}.show()
+                .setPositiveButton("Back") {_,_->show()}.showSecure()
         }
         ui.postDelayed({if(wait.isShowing) unavailable()},12000)
         try {
@@ -115,7 +115,7 @@ class SpeechSettings(private val host:Activity,private val sample:(String)->Unit
                     current=AlertDialog.Builder(host).setTitle(name(tag)+" offline voice")
                         .setSingleChoiceItems(choices.map {it.ifEmpty {"Engine default"}}.toTypedArray(),choices.indexOf(selected)) {_,i->
                             save(tag,id,choices[i])
-                        }.setNegativeButton("Back") {_,_->show()}.show()
+                        }.setNegativeButton("Back") {_,_->show()}.showSecure()
                 }
             },id)
         } catch(e:Exception) {unavailable()}

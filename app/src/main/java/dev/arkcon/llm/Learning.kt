@@ -25,7 +25,7 @@ class Learning(private val host:Chat) {
         else d.setItems(items.map {it.scope+" • "+it.request.take(55)}.toTypedArray()) {_,i->
             val item=items[i];edit(Turn(item.request,item.correction))
         }
-        dialog=d.show()
+        dialog=d.showSecure()
     }
     fun edit(turn:Turn) {
         close()
@@ -40,10 +40,8 @@ class Learning(private val host:Chat) {
         val answer=field(old?.correction ?: turn.answer)
         note("Optional rule for similar requests. Leave out names, prices and private details.")
         val rule=field(old?.rule.orEmpty())
-        val scope=Spinner(host).apply {
-            adapter=ArrayAdapter(host,android.R.layout.simple_spinner_dropdown_item,Drafting.scopes)
-            setSelection(Drafting.scopes.indexOf(old?.scope ?: Drafting.scope(turn.question)).coerceAtLeast(0))
-        }
+        val scope=PrivateChoice(host,"Correction scope",Drafting.scopes,
+            Drafting.scopes.indexOf(old?.scope ?: Drafting.scope(turn.question)).coerceAtLeast(0))
         column.addView(scope)
         note("Saved on this device across chats. The original chat stays unchanged.")
         val builder=AlertDialog.Builder(host).setTitle("Teach ARK ONE.")
@@ -52,9 +50,9 @@ class Learning(private val host:Chat) {
         if(old!=null) builder.setNeutralButton("Delete") {_,_->
             dialog=AlertDialog.Builder(host).setMessage("Delete this saved correction and its rule?")
                 .setPositiveButton("Delete") {_,_->store(read(host)-old);list()}
-                .setNegativeButton("Cancel",null).show()
+                .setNegativeButton("Cancel",null).showSecure()
         }
-        val d=builder.show()
+        val d=builder.showSecure()
         dialog=d
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val a=answer.text.toString().trim()
