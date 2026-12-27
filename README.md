@@ -1,5 +1,6 @@
-# ARK ONE. 5.1.0 — Personal Intelligence
+# ARK ONE. 5.1.1 — Personal Intelligence
 Upgrade in place from 5.0.0 with the same package and persistent release certificate; do not clear app data.
+Release candidate for device verification: six security/optimization items completed in source. Not a production-tested release.
 - Normal arithmetic and information questions do not activate customer quotation templates just because they contain prices.
 - EC mode is activated by explicit drafting requests, not questions about EC rules. Saved assistant directives are included in drafting prompts. Unknown-name salutations are cleaned and other unfilled placeholders trigger a retry rather than a ready-to-send message.
 - Distinct user profile and assistant rule sections and a reserved context budget protect identity facts. Explicit supported memory-verification queries read saved facts and rules directly; unspecified data is marked as not saved.
