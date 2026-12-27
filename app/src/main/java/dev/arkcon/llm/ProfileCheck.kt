@@ -3,9 +3,9 @@ package dev.arkcon.llm
 /** Read-only comparisons. Neither the claim nor chat history supplies evidence. */
 object ProfileCheck {
     private enum class Field(val label:String, val key:String, val claim:String) {
-        CITY("Current city","(?:current residential city|current city|city of residence): *|i live in ","i live in |my (?:current )?city is "),
+        CITY("Current city","(?:my )?(?:current residential city|current city|city of residence)(?: is |: *)|i (?:currently )?live in ","(?:i (?:currently )?live in |(?:my )?(?:current )?city(?: is |: *)|is my (?:current )?city |do i live in )"),
         LANGUAGE("Primary language","(?:my )?primary language(?: is |: *)","my primary language is "),
-        YEAR("Graduation year","(?:my )?graduation year(?: is |: *)","i graduated in |my graduation year is "),
+        YEAR("Graduation year","(?:my )?graduation year(?: is |: *)|i graduated in ","(?:i graduated in |did i graduate in |(?:my )?graduation year(?: is |: *)|is my graduation year )"),
         HOME("Hometown","(?:my )?(?:hometown|native place)(?: is |: *)","i am originally from |my hometown is "),
         PREFERRED("Preferred name","(?:my )?preferred name(?: is |: *)","my preferred name is "),
         WORK("Work language","(?:language used at work|professional communication language): *|i use ","my work language is ")
@@ -18,8 +18,11 @@ object ProfileCheck {
     private fun read(profile:String,field:Field):String? {
         val prefix=Regex("^(?:"+field.key+")",RegexOption.IGNORE_CASE)
         val values=mutableListOf<String>()
-        for(line in profile.split(Regex("""\n+|[.!?]\s+"""))) {
+        for(line in profile.split(Regex("""\n+|(?<!B\.Sc)[.!?]\s+"""))) {
             val s=line.trim().trimEnd('.')
+            if(field==Field.YEAR && s.startsWith("Education:",true)) {
+                Regex("""(?i)\b(?:completed|graduated) in (\d{4})$""").find(s)?.let { values.add(it.groupValues[1]) }
+            }
             val hit=prefix.find(s) ?: continue
             var value=s.substring(hit.value.length).trim()
             if(field==Field.WORK && hit.value.equals("I use ",true)) {
@@ -27,12 +30,24 @@ object ProfileCheck {
                 value=value.dropLast(9)
             }
             if(field==Field.CITY || field==Field.HOME) value=value.substringBefore(',').trim()
-            if(valid(field,value)) values.add(value)
+            if(!valid(field,value)) return null
+            values.add(value)
         }
         return values.distinctBy { it.lowercase() }.singleOrNull()
     }
     private val listing=Regex("""^using only my saved profile, give my (.+?), in that order[.] write exactly (three|four) lines, one value per line[.] no explanation[.]?$""")
+    private val source=Regex("""\b(?:saved|stored|previously saved) (?:profile|memory|memories|data|facts)\b""")
+    private val action=Regex("""\b(?:verify|check|compare|confirm|validate|fact-check)\b""")
+    private val lead=Regex("""^(?:please )?(?:verify|check|compare|confirm|validate|fact-check)(?: (?:these|my|the) claims?)?(?: (?:against|using|with|from) (?:my |the )?(?:previously )?(?:saved|stored) (?:profile|memory|memories|data|facts))?[:, ]+""")
+    private val tail=Regex("""[,.?; ]+(?:(?:please )?(?:verify|check|compare|confirm|validate|fact-check)(?: (?:each|these|my|the|all) claims?)? )?(?:against|using|with|from|according to|based on|in) (?:my |the )?(?:previously )?(?:saved|stored) (?:profile|memory|memories|data|facts)[.?! ]*$""")
     fun answer(profile:String,q:String):String? {
+        if(!source.containsMatchIn(q)) return null
+        val explicit=action.containsMatchIn(q) || q.startsWith("using only my saved profile, give my ") ||
+            (q.startsWith("is my ") || q.startsWith("did i ") || q.startsWith("do i ")) && tail.containsMatchIn(q)
+        if(!explicit) return null
+        return compare(profile,q) ?: "Could not verify this request from saved memory. Try: Verify against my saved profile: current city: London."
+    }
+    private fun compare(profile:String,q:String):String? {
         if(q.length>1320) return null
         val list=listing.matchEntire(q)
         if(list!=null) {
@@ -40,10 +55,10 @@ object ProfileCheck {
                 Field.entries.firstOrNull { it.label.equals(key.removePrefix("my "),true) } ?: return null
             }
             if(fields.size!=(if(list.groupValues[2]=="three") 3 else 4)) return null
-            return fields.joinToString("\n") { read(profile,it) ?: "Not saved" }
+            return fields.joinToString("\n") { read(profile,it) ?: "No unambiguous saved value." }
         }
-        if(!q.contains("saved")) return null
-        val body=check.matchEntire(q)?.groupValues?.get(1) ?: return null
+        val body=check.matchEntire(q)?.groupValues?.get(1)
+            ?: q.replace(lead,"").replace(tail,"").trimEnd('.','?','!',' ')
         val claims=body.split(separator)
         if(claims.size !in 1..8) return null
         val lines=mutableListOf<String>()
