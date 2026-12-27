@@ -55,7 +55,7 @@ extern "C" JNIEXPORT void JNICALL Java_dev_arkcon_llm_GgufNative_close(JNIEnv *,
     delete runner(id);
 }
 extern "C" JNIEXPORT jint JNICALL Java_dev_arkcon_llm_GgufNative_generate(
-    JNIEnv *env,jobject,jlong id,jobjectArray texts,jboolean lfm,jint limit,jfloat temperature,jobject callback) {
+    JNIEnv *env,jobject,jlong id,jobjectArray texts,jint templateMode,jint limit,jfloat temperature,jobject callback) {
     auto *r=runner(id);
     if (!r || !callback) {error(env,"GGUF engine not loaded");return -1;}
     const auto *v=llama_model_get_vocab(r->model);
@@ -79,9 +79,12 @@ extern "C" JNIEXPORT jint JNICALL Java_dev_arkcon_llm_GgufNative_generate(
         if(n<1 || n>static_cast<int>(out.size())) return {};
         return std::string(out.data(),n);
     };
-    std::string prompt=format(llama_model_chat_template(r->model,nullptr));
-    if(prompt.empty()) prompt=format(lfm?"chatml":"llama3");
+    // SmolLM3 uses ChatML with explicit empty thinking turns for concise
+    // replies; the Kotlin layer supplies its non-thinking metadata header.
+    std::string prompt=templateMode==2?format("chatml"):format(llama_model_chat_template(r->model,nullptr));
+    if(prompt.empty() && templateMode==1) prompt=format("chatml");
     if(prompt.empty()) {error(env,"Unsupported GGUF chat template");return -1;}
+    if(templateMode==2) prompt+="<think>\n\n</think>\n";
     int n=-llama_tokenize(v,prompt.data(),prompt.size(),nullptr,0,true,true);
     if(n<=0 || n>=static_cast<int>(llama_n_ctx(r->ctx))) {error(env,"Prompt too long for local model");return -1;}
     std::vector<llama_token> tokens(n);
@@ -148,3 +151,4 @@ extern "C" JNIEXPORT jint JNICALL Java_dev_arkcon_llm_GgufNative_generate(
 extern "C" JNIEXPORT void JNICALL Java_dev_arkcon_llm_GgufNative_reset(JNIEnv *,jobject,jlong id) {
     if(id) runner(id)->stop.store(false);
 }
+
