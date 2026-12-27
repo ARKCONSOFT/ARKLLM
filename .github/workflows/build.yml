@@ -94,8 +94,12 @@ jobs:
           test -f "$ndk/build/cmake/android.toolchain.cmake"
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
           echo "Using Android NDK: $ndk"
-      - run: bash build.sh
-      - run: bash test.sh
+      - name: Compile and package ARK ONE
+        id: package_app
+        run: bash build.sh
+      - name: Run regression checks
+        id: regression
+        run: bash test.sh
       - uses: actions/upload-artifact@v4
         with:
           name: arkgguf-native-crash-symbols
@@ -153,3 +157,14 @@ jobs:
           path: build/ARK-ONE-5.2.5-signed.apk
           if-no-files-found: error
 
+      - name: Report build status
+        if: always()
+        env:
+          BUILD: ${{ steps.package_app.outcome }}
+          TESTS: ${{ steps.regression.outcome }}
+          STATUS: ${{ job.status }}
+        run: |
+          echo "Build $BUILD · Regression $TESTS · Job $STATUS" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$STATUS" != success ]]; then
+            echo "Open the first failed step, correct its reported error and rerun the checks before distribution." >> "$GITHUB_STEP_SUMMARY"
+          fi
