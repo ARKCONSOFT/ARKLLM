@@ -1,3 +1,6 @@
+# ARK ONE. 5.2.5 — Personal Intelligence
+Expanded local English saved-profile verification. Recognized checks with unsupported claims report that verification was unavailable. Device testing pending. Upgrade in place from 5.2.3 without clearing app data.
+
 # ARK ONE. 5.2.4 — Personal Intelligence
 v5.2.4 adds read-only local comparisons for supported English saved-profile claims and ordered field lists. For example: "I live in London, my primary language is English, and I graduated in 2020. Check each claim against my saved profile." Only clear saved profile values are used. Missing or conflicting fields are flagged. Other phrasing can still use the model. No storage migration or change to signing identity. Device verification pending.
 
