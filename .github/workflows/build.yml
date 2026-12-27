@@ -101,6 +101,11 @@ jobs:
           name: arkgguf-native-crash-symbols
           path: build/symbols/libarkgguf.so.debug
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arkone-r8-mapping
+          path: build/symbols/r8-mapping.txt
+          if-no-files-found: error
       - name: Check package and version
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging build/ARK-ONE-5.1.0-unsigned.apk | head -1

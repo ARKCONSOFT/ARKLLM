@@ -48,8 +48,21 @@ for i in deps/*.jar; do
     unzip -qo "$i" 'META-INF/services/*' '*.kotlin_builtins' -d bundle 2>/dev/null || true
 done
 java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -cp "$android:$(echo deps/*.jar|tr ' ' ':')" ../app/src/main/java -d code.jar
-java -Xmx3g -cp r8.jar com.android.tools.r8.D8 --min-api 31 --lib "$android" --output dex code.jar deps/*.jar
+# This standalone build does not have AGP to collect AAR consumer rules.
+r8_config=(--pg-conf ../r8-rules.pro)
+for name in ai litert-ynnpack litert-gpu litert-api; do
+    if unzip -Z1 "$name.aar" | grep -qx proguard.txt; then
+        unzip -p "$name.aar" proguard.txt > "$name.pro"
+        r8_config+=(--pg-conf "$name.pro")
+    fi
+done
+mkdir -p symbols
+java -Xmx3g -cp r8.jar com.android.tools.r8.R8 --release --min-api 31 \
+    --lib "$android" --output dex --pg-map-output symbols/r8-mapping.txt \
+    "${r8_config[@]}" code.jar deps/*.jar
+python3 ../r8_mapping_test.py dex
 cp dex/classes*.dex bundle/
+if [[ -d dex/META-INF/services ]]; then rm -rf bundle/META-INF/services; mkdir -p bundle/META-INF/services; cp -R dex/META-INF/services/. bundle/META-INF/services/; fi
 if [[ "${ARK_SKIP_NATIVE:-0}" != 1 ]]; then
     cp native-release/libarkgguf.so bundle/lib/arm64-v8a/
     cp llama.cpp/LICENSE bundle/llama.cpp-LICENSE
