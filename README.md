@@ -20,6 +20,28 @@ Release candidate for device verification: six security/optimization items compl
 - Approved replacement checkpoints: https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF (LFM Open License v1.0; commercial threshold) and https://huggingface.co/ggml-org/SmolLM3-3B-GGUF (Apache 2.0; original HuggingFaceTB model). llama.cpp MIT license included in the APK. Model weights are downloaded by the device rather than redistributed in the APK.
 - No actual device benchmarking is assumed; test on the target phone/tablet before relying on any speed claims.
 
+## Training from scratch
+
+ARK ONE runs pretrained models such as Gemma 4 E2B. You can teach the app your preferences from a blank profile. Training a new language model from random weights is a separate project outside the Android app.
+
+### Start personalizing Gemma
+
+1. Load Gemma 4 E2B and open a new chat.
+2. Try a self-contained request such as “Write a WhatsApp update saying 10 of 25 sheets were delivered.”
+3. Tap **Teach** under the reply. Save a preferred answer such as “We delivered 10 of the 25 sheets. The remaining 15 are pending.”
+4. Repeat the same request in a new chat to check recall. To teach a reusable preference, save a WhatsApp rule such as “Include the delivered and pending quantities.” Test it with different numbers, for example 12 of 20 sheets delivered. Check that the reply says 8 are pending.
+
+An exact match can retrieve a saved answer. A new example tests how well the model follows the rule. Neither step changes Gemma’s weights.
+
+### Pretrain a new model outside the app
+
+1. **Prepare the data.** Choose text you have permission to use, remove private information and duplicates, and reserve separate documents for validation and testing.
+2. **Build a small baseline.** Train a tokenizer on the training split, define a small transformer, and initialize its weights randomly. Starting from a released Gemma checkpoint would be fine-tuning.
+3. **Train and evaluate.** Train the model to predict the next token. Save checkpoints, track validation loss, and use the held-out test set for the final evaluation.
+4. **Check Android compatibility.** Confirm that a runtime supports the architecture and tokenizer before converting the checkpoint. Compare outputs before and after conversion, then measure memory use and response time on the target device.
+
+ARK ONE 5.2.3 includes no pretraining pipeline or custom checkpoint importer. A new model would need a separate integration and device testing.
+
 # ARK ONE. 4.0.1 • Personal Secretary
 
 Open ⋮ → Personal Secretary → Paste a message. Draft with local Gemma or use a template. Review and copy or share the reply. Choose WhatsApp and check the recipient there. The Android share sheet receives the reply when you tap Share. No notification listener, contact access, automatic messaging or call handling. Dismissal clears the editor. Check commitments and sensitive details yourself.
