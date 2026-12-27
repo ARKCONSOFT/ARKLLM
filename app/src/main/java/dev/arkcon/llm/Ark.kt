@@ -287,7 +287,7 @@ class Ark:Application() {
                         if(local!=null) { answer=local; return@withContext }
                     }
                     if(resume && (Memory.payload(q)!=null || Memory.read(prefs).recall(q,persona.name)!=null)) return@withContext
-                    val calculated=Sales.draft(q)
+                    val calculated=Sales.calculate(q) ?: Sales.draft(q)
                     if(calculated!=null) {
                         answer=if(resume) previous?.answer ?: calculated else calculated
                         return@withContext

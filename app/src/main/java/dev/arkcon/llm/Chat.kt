@@ -349,7 +349,7 @@ class Chat:Activity() {
                 "about" -> {
                     list.gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                     list.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
-                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.1.1" to 14,
+                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.1.5" to 14,
                         "Formerly ARK LLM." to 13,"Developed by ARKCON & ChatGPT" to 13)) {
                         list.addView(label("",size).apply {text=value;gravity=Gravity.CENTER;setPadding(0,dp(5),0,dp(5))},-1,-2)
                     }

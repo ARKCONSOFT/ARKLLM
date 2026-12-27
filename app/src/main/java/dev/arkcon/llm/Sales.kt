@@ -104,6 +104,37 @@ object Sales {
         return info+"your advance covers "+x.count.qty()+" full "+u+credit+".\n\nTo receive all "+qty+" "+u+
             ", please pay an additional "+x.extra.money()+". Please let us know which option you prefer."
     }
+    // Exact, complete internal order questions are answered by decimal arithmetic,
+    // not a generated quotation. Any unsupported wording still goes to the model.
+    private val revisedOrderQuestion=re("""^I ordered (\d+) ($UNIT) at AED ($AM) each and received (\d+) ($UNIT)\. The remaining (\d+) ($UNIT) now cost AED ($AM) each\. My remaining advance is AED ($AM)\. How many full ($UNIT) can I receive, and how much extra must I pay to receive all (\d+)\?$""")
+    fun calculate(request:String):String? {
+        if(Drafting.scope(request)!="General") return null
+        val text=request.trim().replace(Regex("""\s+""")," ")
+        val m=revisedOrderQuestion.matchEntire(text)
+        if(m!=null) {
+            val (ordered,unit,old,received,receivedUnit,pending,pendingUnit,price,balance,askedUnit)=m.destructured
+            val all=m.groupValues[11]
+            fun same(a:String,b:String)=a.lowercase().removeSuffix("s")==b.lowercase().removeSuffix("s")
+            if(!listOf(receivedUnit,pendingUnit,askedUnit).all {same(it,unit)} ||
+                ordered.n()-received.n()!=pending.n() || pending.n()!=all.n() ||
+                old.n()<=zero || price.n()<=zero || pending.n()<=zero) return null
+            // The stated remaining advance is authoritative, even if it differs
+            // from the original order value (e.g. prior payments or credits).
+            val result=Business.supply(balance.n(),pending.n(),price.n())
+            return "Full "+unit+": "+result.count.qty()+"\nRemaining credit: "+result.credit.money()+
+                "\nTotal for all "+pending+" "+unit+": "+(pending.n()*price.n()).money()+
+                "\nExtra payment required: "+result.extra.money()
+        }
+        val prefix=re("""^(?:please )?(?:calculate|compute|what is)\s+""").find(text) ?: return null
+        val expression=text.drop(prefix.value.length).trimEnd('?', '=').trim()
+        // Only mathematical characters plus at least one binary operator; do not
+        // accidentally intercept dates, prose, or model/version numbers.
+        if(!re("""^\d{4}-\d{1,2}-\d{1,2}$""").matches(expression) && re("""^[\d.,%()+*/×÷−\s-]{1,256}$""").matches(expression) &&
+           expression.any {it in "+*/×÷−-"}) {
+            return runCatching { Business.run(0,listOf(expression)) }.getOrNull()
+        }
+        return null
+    }
     fun draft(request:String):String? {
         val text=request.removePrefix("Write a complete plain-text document in the requested language. Use readable headings and paragraphs. Request: ").trim().replace(Regex("""\s+""")," ")
             .replace(re("""^(?:/ec|ec mode|whatsapp)[: ,]+"""),"")

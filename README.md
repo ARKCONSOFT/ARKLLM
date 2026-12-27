@@ -1,5 +1,6 @@
-# ARK ONE. 5.1.1 — Personal Intelligence
+# ARK ONE. 5.1.5 — Personal Intelligence
 Upgrade in place from 5.0.0 with the same package and persistent release certificate; do not clear app data.
+v5.1.5 adds direct decimal arithmetic for recognized revised-price advance questions and explicit calculation expressions, plus additional saved-rule and identity recall queries. Signing workflow and model pins unchanged.
 Release candidate for device verification: six security/optimization items completed in source. Not a production-tested release.
 - Normal arithmetic and information questions do not activate customer quotation templates just because they contain prices.
 - EC mode is activated by explicit drafting requests, not questions about EC rules. Saved assistant directives are included in drafting prompts. Unknown-name salutations are cleaned and other unfilled placeholders trigger a retry rather than a ready-to-send message.

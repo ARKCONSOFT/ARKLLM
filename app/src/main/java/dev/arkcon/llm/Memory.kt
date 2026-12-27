@@ -61,7 +61,8 @@ data class Notes(val profile:String="",val rules:String="") {
 
     fun recall(q:String,name:String):String? {
         val question=q.trim().lowercase().replace("’","'").replace(Regex("""\s+""")," ")
-        if(question.trimEnd('?','.','!') in listOf("who are you","what is your name","what's your name","tell me your name")) return "I'm $name."
+        val assistantIdentity="I'm "+name+if(name.endsWith('.') || name.endsWith('!') || name.endsWith('?')) "" else "."
+        if(question.trimEnd('?','.','!') in listOf("who are you","what is your name","what's your name","tell me your name","what should i call you","what is your assistant name","what is your identity")) return assistantIdentity
         if(question=="/memory") return listOf(profile,rules).filter(String::isNotBlank).joinToString("\n\n").ifBlank {"No saved memories."}
         // Explicit saved EC rules inquiry must remain a read-only query, not a draft.
         if(Regex("""(?i)^(?:what are (?:my|the) (?:saved )?|show (?:me )?(?:my|the) (?:saved )?|list (?:my|the) (?:saved )?)ec[ -]*mode rules\b""").containsMatchIn(question)) {
@@ -77,6 +78,9 @@ data class Notes(val profile:String="",val rules:String="") {
         val customerRule=rules.split(Regex("""\n\s*\n""")).asReversed().firstNotNullOfOrNull {block->
             sentences(block).firstOrNull {Regex("""(?i)\b(omit (?:it|the (?:recipient's )?name)|leave (?:the )?name out|do not (?:include|invent).*name)\b""").containsMatchIn(it) &&
                 Regex("""(?i)\b(name|recipient)\b""").containsMatchIn(it)}
+        }
+        if(Regex("""(?i)^(?:what|how)\b.*\b(?:customer|recipient)(?:'s)?\s+name\b.*\b(?:missing|not provided|not supplied|unknown|isn't provided|is not given)\b""").containsMatchIn(question)) {
+            return customerRule ?: "No specific saved rule found."
         }
         // Compound explicit memory-verification queries bypass generation, so the
         // selected facts survive a 2K context and a process restart without model guesses.
@@ -100,9 +104,9 @@ data class Notes(val profile:String="",val rules:String="") {
         val prompts=question.substringBefore("answer briefly").trimEnd(' ','.','?').split(Regex("""\?\s*"""))
         val answers=mutableListOf<String>()
         for(p in prompts) when(p) {
-            "what is your name","what's your name","who are you" -> answers.add("I'm $name.")
+            "what is your name","what's your name","who are you" -> answers.add(assistantIdentity)
             "what is my name","what's my name","what is my full name" -> answers.add(fact("User name",userNamePattern))
-            "where do i work","who is my employer" -> answers.add(fact("Employer",employerPattern))
+            "where do i work","who is my employer","what is my employer","what is my company","where am i working" -> answers.add(fact("Employer",employerPattern))
             "what are my professional responsibilities","what are my responsibilities" -> answers.add(fact("Responsibilities",responsibilityPattern))
             "what is my native place and educational qualification","what is my native place","what is my educational qualification" -> {
                 if("native" in p) answers.add(fact("Native place","^(my )?native place"))
