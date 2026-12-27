@@ -61,6 +61,7 @@ data class Notes(val profile:String="",val rules:String="") {
 
     fun recall(q:String,name:String):String? {
         val question=q.trim().lowercase().replace("’","'").replace(Regex("""\s+""")," ")
+        ProfileCheck.answer(profile,question)?.let { return it }
         val assistantIdentity="I'm "+name+if(name.endsWith('.') || name.endsWith('!') || name.endsWith('?')) "" else "."
         if(question.trimEnd('?','.','!') in listOf("who are you","what is your name","what's your name","tell me your name","what should i call you","what is your assistant name","what is your identity")) return assistantIdentity
         if(question=="/memory") return listOf(profile,rules).filter(String::isNotBlank).joinToString("\n\n").ifBlank {"No saved memories."}

@@ -1,4 +1,6 @@
-# ARK ONE. 5.2.3 — Personal Intelligence
+# ARK ONE. 5.2.4 — Personal Intelligence
+v5.2.4 adds read-only local comparisons for supported English saved-profile claims and ordered field lists. For example: "I live in London, my primary language is English, and I graduated in 2020. Check each claim against my saved profile." Only clear saved profile values are used. Missing or conflicting fields are flagged. Other phrasing can still use the model. No storage migration or change to signing identity. Device verification pending.
+
 Upgrade in place from 5.0.0 with the same package and persistent release certificate; do not clear app data.
 v5.2.3 is a startup stability hotfix: initialize a safe dark palette, apply the optional light theme after Activity creation, set secure window flags first, defer insets appearance until content is attached, and guard stale menu restoration. The reported crash requires device verification. No persisted data or model format changes.
 

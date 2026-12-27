@@ -22,5 +22,17 @@ fun main() {
     val large=Notes("മലയാളം. ".repeat(400)+n.profile,n.rules)
     for(b in listOf(0,80,200,900,1400)) check(large.context(query,b).toByteArray().size<=b)
     check("Example Trading" in large.context("Where do I work?",160))
+    val claims="I live in Dubai, my primary language is Malayalam, and I graduated in 2014. Check each claim against my saved profile. Give one line per claim in the same order. Confirm what is correct and correct any mistakes."
+    val facts=Notes("I live in Sharjah, United Arab Emirates.\nCurrent residential city: Sharjah.\nMy primary language is Malayalam. I use English for work.\nGraduation year: 2012.", "I live in Dubai.")
+    check(facts.recall(claims,"ONE.")=="Current city: Incorrect. Sharjah.\nPrimary language: Correct. Malayalam.\nGraduation year: Incorrect. 2012.") { facts.recall(claims,"ONE.").toString() }
+    val other=Notes("Current city: Dubai.\nPrimary language: French.\nGraduation year: 2014.")
+    check(other.recall(claims,"A")=="Current city: Correct. Dubai.\nPrimary language: Incorrect. French.\nGraduation year: Correct. 2014.")
+    check(Notes().recall(claims,"A")!!.lines().all { "No unambiguous" in it })
+    check(Notes(facts.profile+"\nCurrent city: Doha.").recall(claims,"A")!!.startsWith("Current city: No unambiguous"))
+    check(facts.recall("Using only my saved profile, give my current city, primary language and graduation year, in that order. Write exactly three lines, one value per line. No explanation.","A")=="Sharjah\nMalayalam\n2012")
+    check(facts.recall("I live in Dubai. Write a message.","A")==null)
+    check(facts.recall(claims.replace("I graduated in 2014","I like jazz"),"A")==null)
+    check(facts.append(claims)==facts)
+    println("Profile verification and exact-line retrieval passed")
     println("Memory commands, profile recall, duplicate prevention and prompt limits passed")
 }
