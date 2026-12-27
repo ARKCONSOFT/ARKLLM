@@ -31,8 +31,16 @@ fun main() {
     check(Notes(facts.profile+"\nCurrent city: Doha.").recall(claims,"A")!!.startsWith("Current city: No unambiguous"))
     check(facts.recall("Using only my saved profile, give my current city, primary language and graduation year, in that order. Write exactly three lines, one value per line. No explanation.","A")=="Sharjah\nMalayalam\n2012")
     check(facts.recall("I live in Dubai. Write a message.","A")==null)
-    check(facts.recall(claims.replace("I graduated in 2014","I like jazz"),"A")==null)
+    check(facts.recall(claims.replace("I graduated in 2014","I like jazz"),"A")!!.startsWith("Could not verify"))
     check(facts.append(claims)==facts)
+    val alternateQuery="Please verify against my saved memory: I live in Dubai and I graduated in 2014."
+    check(facts.recall(alternateQuery,"A")=="Current city: Incorrect. Sharjah.\nGraduation year: Incorrect. 2012.")
+    check(other.recall(alternateQuery,"A")=="Current city: Correct. Dubai.\nGraduation year: Correct. 2014.")
+    check(n.recall("Did I graduate in 2014 according to my saved memory?","A")=="Graduation year: Incorrect. 2012.")
+    check(Notes("My current city is Paris. I live in Rome.").recall(alternateQuery,"A")!!.startsWith("Current city: No unambiguous"))
+    check(Notes("",facts.profile).recall(alternateQuery,"A")!!.lines().all { "No unambiguous" in it })
+    check(facts.recall("Verify my saved data about my passport","A")!!.startsWith("Could not verify"))
+    check(facts.append(alternateQuery)==facts)
     println("Profile verification and exact-line retrieval passed")
     println("Memory commands, profile recall, duplicate prevention and prompt limits passed")
 }
