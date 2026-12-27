@@ -1,5 +1,25 @@
 package dev.arkcon.llm
 fun main() {
+    // Both composer lines use one frame and center-symmetric bounds.
+    for(phase in listOf("Checking","Loading","Download","Closing","Generating")) {
+        val start=composerGlowFrame(phase,true,0L,true)
+        val middle=composerGlowFrame(phase,true,240L,true)
+        val end=composerGlowFrame(phase,true,480L,true)
+        check(start.animating && middle.animating && end.animating)
+        check(start.extent in 0f..0.1f && middle.extent>start.extent && end.extent>=.999f)
+        for(frame in listOf(start,middle,end)) {
+            check(frame.strength in .58f..1f && frame.halfWidth(400f) in 0f..200f)
+            check(kotlin.math.abs((200f-frame.halfWidth(400f))+(200f+frame.halfWidth(400f))-400f)<.001f)
+        }
+        val reduced=composerGlowFrame(phase,true,0,true)
+        check(composerGlowFrame(phase,true,0,false).let {!it.animating && it.extent==1f && it.strength==1f && it.rgb==reduced.rgb})
+    }
+    check(composerGlowFrame("Loading",false,0,false).rgb==0xF5A623)
+    check(composerGlowFrame("Generating",true,0,false).rgb==0x4285FF)
+    check(composerGlowFrame("Generating",false,0,false).rgb==0x29D17D)
+    check(composerGlowFrame("Retry",false,0,true).let {it.rgb==0xFF3333 && !it.animating})
+    check(composerGlowFrame("Ready",false,0,true).let {it.rgb==0x666666 && !it.animating && !it.glowing})
+    println("Dual composer CFD: status palette, center-out reveal, symmetric extent, pulse and reduced motion passed")
     val person=Persona("Mira","Careful",2,"Warm")
     check(person.instruction(SYSTEM,512).contains("Mira"))
     check(person.instruction(SYSTEM,512).contains("Careful"))

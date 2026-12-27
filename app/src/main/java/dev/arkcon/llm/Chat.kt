@@ -349,7 +349,7 @@ class Chat:Activity() {
                 "about" -> {
                     list.gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                     list.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
-                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.1.5" to 14,
+                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.1.6" to 14,
                         "Formerly ARK LLM." to 13,"Developed by ARKCON & ChatGPT" to 13)) {
                         list.addView(label("",size).apply {text=value;gravity=Gravity.CENTER;setPadding(0,dp(5),0,dp(5))},-1,-2)
                     }
@@ -524,9 +524,6 @@ class Chat:Activity() {
         })
         scroll.addView(inside)
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        val lowerRule=View(this).apply {background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.TRANSPARENT,muted,Color.TRANSPARENT))}
-        root.addView(lowerRule,LinearLayout.LayoutParams(-1,dp(1)).apply {topMargin=dp(5);bottomMargin=dp(8)})
         bar=LinearLayout(this).apply {
             gravity=Gravity.CENTER_VERTICAL
             elevation=dp(5).toFloat()
@@ -596,9 +593,10 @@ class Chat:Activity() {
             }
         }
         bar.addView(action,LinearLayout.LayoutParams(-2,dp(50)))
-        root.addView(bar)
-        activityDivider=ActivityDivider(this)
-        root.addView(activityDivider,-1,dp(13))
+        activityDivider=ActivityDivider(this).apply {
+            addView(bar,LinearLayout.LayoutParams(-1,-2))
+        }
+        root.addView(activityDivider,-1,-2)
         content=root
         screen=FrameLayout(this).apply {setBackgroundColor(Color.BLACK)}
         content.visibility=View.INVISIBLE
