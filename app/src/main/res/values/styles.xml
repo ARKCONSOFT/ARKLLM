@@ -19,4 +19,24 @@
     <item name="android:windowMinWidthMajor">38%</item>
     <item name="android:windowMinWidthMinor">92%</item>
   </style>
+  <style name="ArkLightTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">#F8F8FA</item>
+    <item name="android:windowSplashScreenBackground">#F8F8FA</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    <item name="android:statusBarColor">#F8F8FA</item>
+    <item name="android:navigationBarColor">#F8F8FA</item>
+    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:windowLightNavigationBar">true</item>
+    <item name="android:colorAccent">#DC143C</item>
+    <item name="android:alertDialogTheme">@style/ArkLightDialog</item>
+  </style>
+  <style name="ArkLightDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+    <item name="android:windowBackground">@drawable/dialog_panel_light</item>
+    <item name="android:colorAccent">#B50D34</item>
+    <item name="android:colorBackground">#FFFFFF</item>
+    <item name="android:textColorPrimary">#18191C</item>
+    <item name="android:textColorSecondary">#55575E</item>
+    <item name="android:windowMinWidthMajor">38%</item>
+    <item name="android:windowMinWidthMinor">92%</item>
+  </style>
 </resources>

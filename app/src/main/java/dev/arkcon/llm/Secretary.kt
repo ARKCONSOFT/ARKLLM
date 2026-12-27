@@ -2,22 +2,21 @@ package dev.arkcon.llm
 
 import android.app.*
 import android.content.*
-import android.graphics.Color
 import android.widget.*
 
 fun Chat.secretary(ark:Ark):Dialog {
     val host=this
-    val dialog=Dialog(host,android.R.style.Theme_Material_NoActionBar)
+    val dialog=Dialog(host,if(palette.light) android.R.style.Theme_Material_Light_NoActionBar else android.R.style.Theme_Material_NoActionBar)
     fun px(i:Int)=(resources.displayMetrics.density*i).toInt()
     val panel=LinearLayout(host).apply {
         orientation=LinearLayout.VERTICAL
         setPadding(px(20),px(38),px(20),px(48))
-        setBackgroundColor(Color.BLACK)
+        setBackgroundColor(palette.surface)
     }
     val scroll=ScrollView(host).apply { addView(panel) }
     dialog.setContentView(scroll)
     fun label(s:String,size:Float=15f)=TextView(host).apply {
-        text=s;textSize=size;setTextColor(if(size>=18) Color.WHITE else Color.LTGRAY)
+        text=s;textSize=size;setTextColor(if(size>=18) palette.text else palette.muted)
         setPadding(0,px(9),0,px(9));panel.addView(this,-1,-2)
     }
     fun button(s:String,action:()->Unit)=Button(host).apply {

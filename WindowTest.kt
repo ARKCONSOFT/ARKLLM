@@ -1,5 +1,14 @@
 package dev.arkcon.llm
 fun main() {
+    val dark=ArkPalette.forLight(false);val light=ArkPalette.forLight(true)
+    check(!dark.light && light.light)
+    check(dark.surface==0xFF000000.toInt() && light.surface==0xFFF8F8FA.toInt())
+    check(dark.text!=light.text && dark.drawer!=light.drawer)
+    check(dark.composer==light.composer && dark.composer==0xFFE2E3E6.toInt())
+    check(dark.control==light.control && dark.control==0xFF09090B.toInt())
+    check(dark.controlIcon==light.controlIcon && dark.controlIcon==0xFFFFFFFF.toInt())
+    check(dark.composerText==light.composerText && dark.composerHint==light.composerHint)
+    println("Dark/light theme palettes and shared composer colors passed")
     check(MenuPage.restore("SETTINGS")==MenuPage.SETTINGS)
     check(MenuPage.restore("INVALID")==null && MenuPage.restore(null)==null)
     check(menuBusyReason("Ready",false,false,true)==null)

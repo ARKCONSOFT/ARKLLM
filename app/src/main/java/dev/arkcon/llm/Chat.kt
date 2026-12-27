@@ -13,10 +13,12 @@ class Chat:Activity() {
     private val ark get()=application as Ark
     private val ui=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
-    private val accent=Color.rgb(220,20,60)
-    private val muted=Color.rgb(177,179,193)
+    internal lateinit var palette:ArkPalette
+        private set
+    private val accent get()=palette.accent
+    private val muted get()=palette.muted
     private fun box(c:Int)=GradientDrawable().apply { setColor(c);cornerRadius=dp(18).toFloat() }
-    private fun label(s:String,size:Int,c:Int=Color.WHITE)=TextView(this).apply {
+    private fun label(s:String,size:Int,c:Int=palette.text)=TextView(this).apply {
         text=s; textSize=size.toFloat();setTextColor(c);setLineSpacing(dp(2).toFloat(),1f)
     }
     private fun column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
@@ -170,7 +172,7 @@ class Chat:Activity() {
     private fun wordmark()=styledName("ONE.","ARK ")
     private fun cfd()=View(this).apply {
         background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.TRANSPARENT,Color.rgb(101,101,108),Color.TRANSPARENT))
+            intArrayOf(Color.TRANSPARENT,palette.divider,Color.TRANSPARENT))
     }
     private fun openLink(url:String) {
         runCatching {startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url)))}
@@ -181,9 +183,6 @@ class Chat:Activity() {
         navigation?.dismiss()
         val dialog=SideDialog()
         val holder=FrameLayout(this)
-        var scrollPosition=0
-        var lastScroll:ScrollView?=null
-        var renderedSignature=""
         dialog.setContentView(holder)
         dialog.setCanceledOnTouchOutside(true)
         navigation=dialog
@@ -191,49 +190,48 @@ class Chat:Activity() {
             navigation=null;navigationPage=null;navigationRefresh=null
         }}
         var renderId=0
+        var main:View?=null
         fun canSwitch()=busyReason(true)==null
-        fun signature()=listOf(ark.status.value.phase,voice.active,pdf.busy,ark.selected,
-            ark.performance,voice.readAloud,gate.enabled,webEnabled).joinToString("|")
+        fun canConfigure()=busyReason(false)==null
+        fun signature()=listOf(ark.status.value.phase,voice.active,pdf.busy,ark.selected,ark.performance).joinToString("|")
+        var renderedSignature=signature()
+        fun destination(page:String)=when(page) {
+            "model"->MenuPage.MODELS;"app"->MenuPage.SETTINGS;"plugins"->MenuPage.TOOLS;"about"->MenuPage.ABOUT
+            else->MenuPage.MAIN
+        }
         fun toast(message:String)=Toast.makeText(this,message,Toast.LENGTH_LONG).show()
-        fun renderPage(page:MenuPage,refresh:Boolean=false) {
+        fun renderPage(page:String) {
             val stamp=++renderId
-            scrollPosition=if(refresh) lastScroll?.scrollY ?: 0 else 0
-            navigationPage=page
+            navigationPage=destination(page)
             renderedSignature=signature()
             val root=column().apply {
-                setBackgroundColor(Color.rgb(10,10,12))
+                setBackgroundColor(palette.drawer)
                 setPadding(dp(12),dp(8),dp(12),dp(5))
             }
             val head=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
-            if(page!=MenuPage.MAIN) head.addView(iconButton("back","Back") {renderPage(MenuPage.MAIN)},dp(40),dp(48))
+            if(page!="menu") head.addView(iconButton("back","Back") {renderPage(if(page=="plugins") "app" else "menu")},dp(40),dp(48))
             head.addView(label("",21).apply {
-                text=if(page==MenuPage.MAIN) wordmark() else page.title
+                text=when(page) {"menu"->wordmark();"model"->"Model Settings";"app"->"App Settings";"plugins"->"Plugins & Integrations";else->"About"}
                 setTypeface(null,Typeface.BOLD);gravity=Gravity.CENTER_VERTICAL
                 setPadding(dp(6),0,0,0);maxLines=2
             },LinearLayout.LayoutParams(0,-2,1f))
             head.addView(iconButton("close","Close") {dialog.dismiss()},dp(40),dp(48))
             root.addView(head,-1,dp(58))
-            root.addView(cfd(),-1,maxOf(1,dp(1)))
             val list=column().apply {setPadding(dp(4),dp(4),dp(4),dp(6))}
-            val scroll=ScrollView(this).apply {isFillViewport=page==MenuPage.ABOUT;addView(list,-1,-2)}
-            lastScroll=scroll
+            val scroll=ScrollView(this).apply {isFillViewport=page=="about";addView(list,-1,-2)}
             root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
             fun divider()=list.addView(cfd(),LinearLayout.LayoutParams(-1,dp(1)).apply {topMargin=dp(7);bottomMargin=dp(7)})
             fun heading(name:String) {
                 list.addView(label(name,12,muted).apply {setPadding(dp(6),dp(12),dp(6),dp(4))},-1,-2)
             }
-            fun row(name:CharSequence,icon:String?=null,enabled:Boolean=true,close:Boolean=true,size:Int=16,arrow:Boolean=true,value:String?=null,requireReady:Boolean?=null,action:()->Unit) {
-                val reason=requireReady?.let {busyReason(it)}
-                val allowed=enabled && reason==null
+            fun row(name:CharSequence,icon:String?=null,enabled:Boolean=true,close:Boolean=true,size:Int=16,arrow:Boolean=true,action:()->Unit) {
                 val line=LinearLayout(this).apply {
-                    gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(56)
+                    gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(48)
                     setPadding(dp(2),dp(4),dp(2),dp(4))
-                    isEnabled=allowed;alpha=if(allowed) 1f else .48f;isFocusable=allowed
+                    isEnabled=enabled;alpha=if(enabled) 1f else .48f;isFocusable=enabled
                     setBackgroundResource(android.R.drawable.list_selector_background)
-                    if(allowed) setOnClickListener {
+                    if(enabled) setOnClickListener {
                         if(!canPresentPdf()) {dialog.dismiss();return@setOnClickListener}
-                        val blocked=requireReady?.let {busyReason(it)}
-                        if(blocked!=null) {toast(blocked);renderPage(page,true);return@setOnClickListener}
                         if(close) dialog.dismiss()
                         action()
                     }
@@ -242,24 +240,30 @@ class Chat:Activity() {
                     setImageResource(resources.getIdentifier("ic_"+icon,"drawable",packageName))
                     setColorFilter(muted);scaleType=ImageView.ScaleType.CENTER
                 },dp(34),dp(36))
-                val words=column().apply {setPadding(dp(5),0,dp(3),0)}
-                words.addView(label("",size).apply {
-                    text=name;gravity=Gravity.CENTER_VERTICAL
+                line.addView(label("",size).apply {
+                    text=name;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(5),0,dp(3),0)
                     if(size==19) setTypeface(null,Typeface.BOLD)
-                },-1,-2)
-                (reason ?: value)?.let {detail->words.addView(label(detail,13,muted),-1,-2)}
-                line.addView(words,LinearLayout.LayoutParams(0,-2,1f))
+                },LinearLayout.LayoutParams(0,-2,1f))
                 if(arrow) line.addView(label("›",21,muted),dp(15),-2)
                 list.addView(line,-1,-2)
             }
             fun textLine(value:String)=list.addView(label(value,13,muted).apply {setPadding(dp(8),dp(6),dp(8),dp(9))},-1,-2)
+            fun menuTitle(name:String,icon:String) {
+                val line=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(48);setPadding(dp(2),dp(4),dp(2),dp(4))}
+                line.addView(ImageView(this).apply {
+                    setImageResource(resources.getIdentifier("ic_"+icon,"drawable",packageName));setColorFilter(muted);scaleType=ImageView.ScaleType.CENTER
+                },dp(34),dp(36))
+                line.addView(label(name,19).apply {setTypeface(null,Typeface.BOLD);setPadding(dp(5),0,dp(3),0)},LinearLayout.LayoutParams(0,-2,1f))
+                list.addView(line,-1,-2)
+            }
             fun modelPicker() {
                 if(voice.active || pdf.busy || !LocalModel.selectable(ark.status.value.phase)) {toast("Finish the current task before switching models.");return}
                 val options=LocalModel.entries
                 val labels=options.map {it.title+" • "+if(java.io.File(noBackupFilesDir,it.filename).length()==it.bytes) "On device" else it.storage}.toTypedArray()
                 android.app.AlertDialog.Builder(this).setTitle("Local models")
                     .setSingleChoiceItems(labels,options.indexOf(ark.selected)) {d,i->
-                        d.dismiss();if(canPresentPdf() && busyReason(false)==null) ark.selectModel(options[i])
+                        d.dismiss()
+                        if(canPresentPdf() && canConfigure()) ark.selectModel(options[i])
                         else toast("Finish the current task before switching models.")
                     }
                     .setNegativeButton("Cancel",null).showSecure()
@@ -271,7 +275,7 @@ class Chat:Activity() {
                     .setItems(arrayOf("Use personality 1 • "+names[0]+if(active==0) " (active)" else "",
                         "Use personality 2 • "+names[1]+if(active==1) " (active)" else "",
                         "Edit personality 1 • "+names[0],"Edit personality 2 • "+names[1])) {_,i->
-                        if(!canPresentPdf() || busyReason(false)!=null) {toast("Finish the current task first.");return@setItems}
+                        if(!canPresentPdf() || !canConfigure()) {toast("Finish the current task first.");return@setItems}
                         if(i<2) {
                             Persona.select(this,i)
                             person=Persona.read(this);render(ark.status.value,ark.turns.value)
@@ -284,109 +288,122 @@ class Chat:Activity() {
             fun systemIntent(action:String,uri:android.net.Uri?=null) {
                 runCatching {startActivity(android.content.Intent(action,uri))}.onFailure {toast("Not available on this device")}
             }
-            val responseLengths=arrayOf("Automatic","128 tokens","256 tokens","512 tokens")
-            val performancePrefs=getSharedPreferences("performance",MODE_PRIVATE)
-            val sizes=arrayOf("Compact","Standard","Large")
-            val appearancePrefs=getSharedPreferences("appearance",MODE_PRIVATE)
-            fun toggle(name:String,icon:String,on:Boolean,flip:()->Unit) {
-                row(name,icon,close=false,arrow=false,value=if(on) "On" else "Off") {
-                    flip();if(navigation===dialog) renderPage(page,true)
-                }
-            }
             when(page) {
-                MenuPage.MAIN -> {
-                    row("New chat","new",size=19,arrow=false,requireReady=true) {chooseChat(java.util.UUID.randomUUID().toString(),true)}
-                    row("Chat history","history",size=19,requireReady=true,close=false) {renderPage(MenuPage.HISTORY)}
+                "menu" -> {
+                    row("New chat","new",canSwitch(),size=19,arrow=false) {if(canSwitch()) chooseChat(java.util.UUID.randomUUID().toString(),true) else toast(busyReason(true).orEmpty())}
                     divider()
-                    row("Work tools","settings",close=false) {renderPage(MenuPage.TOOLS)}
-                    row("Models","assistant",close=false,value=ark.selected.title) {renderPage(MenuPage.MODELS)}
-                    row("Settings","sliders",close=false) {renderPage(MenuPage.SETTINGS)}
-                    divider()
-                    row("About","info",close=false) {renderPage(MenuPage.ABOUT)}
-                }
-                MenuPage.HISTORY -> {
+                    menuTitle("Chat history","history")
                     val feedback=label("Loading chats…",14,muted).apply {setPadding(dp(8),dp(12),dp(8),dp(12))}
                     list.addView(feedback)
                     ui.launch {
                         val chats=try {ark.chatSummaries()} catch(e:Exception) {feedback.text="Unable to read chats.";return@launch}
-                        if(navigation!==dialog || stamp!=renderId || !canPresentPdf()) return@launch
+                        if(navigation!==dialog || main!==root || !canPresentPdf() || stamp!=renderId && navigationPage==MenuPage.MAIN) return@launch
                         list.removeView(feedback)
                         if(chats.isEmpty()) {feedback.text="No saved chats yet.";list.addView(feedback)}
                         var group=""
                         for(chat in chats) {
                             val date=historyGroup(chat.time)
                             if(date!=group) {heading(date);group=date}
-                            row(chat.title.ifBlank {"Untitled chat"},requireReady=true,arrow=false,size=15) {chooseChat(chat.id)}
+                            row(chat.title.ifBlank { "Untitled chat" },enabled=canSwitch(),arrow=false,size=15){if(canSwitch()) chooseChat(chat.id) else toast(busyReason(true).orEmpty())}
                         }
                     }
                 }
-                MenuPage.TOOLS -> {
-                    row("Personal Secretary","person",enabled=!voice.active && !pdf.busy) {secretaryDialog=secretary(ark)}
-                    row("Sales drafts","new") {salesExamples()}
-                    row("PDF","rules",enabled=!pdf.busy) {pdf.show()}
-                }
-                MenuPage.MODELS -> {
-                    row("Model Manager","assistant",value=ark.selected.title,requireReady=false) {modelPicker()}
-                    row("Performance","speed",value=ark.performance.title,requireReady=false) {
+                "model" -> {
+                    row(ark.selected.title,"assistant",enabled=canConfigure(),close=true) {modelPicker()}
+                    textLine(ark.status.value.line)
+                    divider()
+                    row("Model Manager","assistant",enabled=canConfigure()) {modelPicker()}
+                    row("Performance","speed",enabled=canConfigure()) {
+                        if(!canConfigure()) {toast(busyReason(false).orEmpty());return@row}
                         val modes=PerformanceMode.entries
                         android.app.AlertDialog.Builder(this).setTitle("Performance mode")
-                            .setSingleChoiceItems(modes.map {it.title}.toTypedArray(),modes.indexOf(ark.performance)) {d,i->
-                                d.dismiss();if(canPresentPdf() && busyReason(false)==null) ark.setPerformance(modes[i])
-                                else toast("Finish the current task before changing performance.")
-                            }.setNegativeButton("Cancel",null).showSecure()
+                            .setSingleChoiceItems(modes.map {it.title}.toTypedArray(),modes.indexOf(ark.performance)) {d,i->d.dismiss();if(canPresentPdf() && canConfigure()) ark.setPerformance(modes[i]) else toast("Finish the current task first.")}
+                            .setNegativeButton("Cancel",null).showSecure()
                     }
-                    row("Response length","sliders",value=responseLengths[performancePrefs.getInt("limitChoice",0).coerceIn(0,3)]) {
+                    divider()
+                    row("Personality","person",enabled=canConfigure()) {selectPersonality()}
+                    row("Memory","memory") {settingsWork.open(8)}
+                    row("Rules & Instructions","rules") {settingsWork.open(8)}
+                    row("Saved corrections","teach") {learning.list()}
+                    divider()
+                    row("Generation Settings","sliders") {
+                        val prefs=getSharedPreferences("performance",MODE_PRIVATE)
+                        val modes=arrayOf("Automatic","128 tokens","256 tokens","512 tokens")
                         android.app.AlertDialog.Builder(this).setTitle("Maximum response length")
-                            .setSingleChoiceItems(responseLengths,performancePrefs.getInt("limitChoice",0).coerceIn(0,3)) {d,i->
-                                performancePrefs.edit().putInt("limitChoice",i).apply();d.dismiss()
-                            }.setNegativeButton("Cancel",null).showSecure()
+                            .setSingleChoiceItems(modes,prefs.getInt("limitChoice",0).coerceIn(0,3)) {d,i->prefs.edit().putInt("limitChoice",i).apply();d.dismiss()}
+                            .setNegativeButton("Cancel",null).showSecure()
                     }
-                    row("Diagnostics","activity") {
+                    row("Model Diagnostics","activity") {
                         android.app.AlertDialog.Builder(this).setTitle("Model diagnostics")
                             .setMessage(ark.diagnostics()).setPositiveButton("OK",null).showSecure()
                     }
                 }
-                MenuPage.SETTINGS -> {
-                    heading("Assistant")
-                    row("Personality","person",requireReady=false) {selectPersonality()}
-                    row("Memory & rules","memory") {settingsWork.open(8)}
-                    row("Saved corrections","teach") {learning.list()}
-                    divider()
-                    heading("Display & voice")
-                    row("Text size","sliders",value=sizes[appearancePrefs.getInt("font",1).coerceIn(0,2)]) {
+                "app" -> {
+                    row("Appearance","sliders") {
+                        val prefs=getSharedPreferences("appearance",MODE_PRIVATE)
+                        val sizes=arrayOf("Compact","Standard","Large")
                         android.app.AlertDialog.Builder(this).setTitle("Message text size")
-                            .setSingleChoiceItems(sizes,appearancePrefs.getInt("font",1).coerceIn(0,2)) {d,i->
-                                appearancePrefs.edit().putInt("font",i).apply();d.dismiss();recreate()
+                            .setSingleChoiceItems(sizes,prefs.getInt("font",1).coerceIn(0,2)) {d,i->
+                                prefs.edit().putInt("font",i).apply();d.dismiss();recreate()
                             }.setNegativeButton("Cancel",null).showSecure()
                     }
-                    row("Voice & audio","speaker",enabled=!voice.active) {voice.options()}
-                    toggle("Read aloud","speaker",voice.readAloud) {voice.readAloud=!voice.readAloud}
+                    row("Theme · "+(if(palette.light) "Light" else "Dark"),"sliders",enabled=canConfigure()) {
+                        if(!canConfigure()) {toast(busyReason(false).orEmpty());return@row}
+                        if(gate.enabled && input.text.isNotBlank()) {
+                            toast("Send or clear your draft before changing the theme.");return@row
+                        }
+                        val prefs=getSharedPreferences("appearance",MODE_PRIVATE)
+                        android.app.AlertDialog.Builder(this).setTitle("Theme")
+                            .setSingleChoiceItems(arrayOf("Dark","Light"),if(palette.light) 1 else 0) {d,i->
+                                d.dismiss()
+                                if(!canPresentPdf() || !canConfigure()) {toast("Finish the current task first.");return@setSingleChoiceItems}
+                                if((i==1)!=palette.light) {
+                                    prefs.edit().putBoolean("lightTheme",i==1).apply()
+                                    pendingNavigation=MenuPage.SETTINGS
+                                    recreate()
+                                }
+                            }.setNegativeButton("Cancel",null).showSecure()
+                    }
+                    row("Voice & Audio","speaker",!voice.active) {voice.options()}
+                    val speaker=Switch(this).apply {
+                        text="Speaker";textSize=16f;setTextColor(palette.text);minHeight=dp(48)
+                        setPadding(dp(8),0,dp(6),0);isChecked=voice.readAloud
+                        setOnCheckedChangeListener {_,checked->voice.readAloud=checked}
+                    }
+                    list.addView(speaker,-1,-2)
                     divider()
-                    heading("Privacy & data")
-                    row("App lock","rules",value=if(gate.enabled) "On" else "Off") {
+                    row("Plugins & Integrations","settings",close=false) {renderPage("plugins")}
+                    row("Notifications","bell") {
+                        runCatching {startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}.onFailure {toast("Not available on this device")}
+                    }
+                    row("App Lock: "+(if(gate.enabled) "On" else "Off"),"rules") {
                         authenticate(if(gate.enabled) AppLockGate.Purpose.DISABLE else AppLockGate.Purpose.ENABLE)
                     }
-                    textLine("Device authentication required to change App Lock.")
-                    toggle("Web search","globe",webEnabled) {webEnabled=!webEnabled}
-                    textLine("Offline by default. Search opens your browser only after confirmation.")
-                    row("Storage","memory") {
+                    textLine("Requires your fingerprint or device PIN, pattern or password to change.")
+                    row("Privacy & Permissions","rules") {systemIntent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+packageName))}
+                    row("Storage & Data","memory") {
                         val used=LocalModel.entries.sumOf {java.io.File(noBackupFilesDir,it.filename).length()}
                         android.app.AlertDialog.Builder(this).setTitle("Local storage")
                             .setMessage("Model files: %.2f GB\nFree storage: %.2f GB\nChats and memory are kept on this device. Existing model files are not removed during upgrades.".format(used/1e9,noBackupFilesDir.usableSpace/1e9))
                             .setPositiveButton("OK",null).showSecure()
                     }
-                    row("Permissions","rules") {systemIntent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+packageName))}
                     divider()
-                    heading("System")
-                    row("Notifications","bell") {
-                        runCatching {startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}.onFailure {toast("Not available on this device")}
-                    }
+                    val web=Switch(this).apply {text="Web Search";textSize=16f;setTextColor(palette.text);minHeight=dp(48);isChecked=webEnabled
+                        setPadding(dp(8),0,dp(6),0);setOnCheckedChangeListener {_,checked->webEnabled=checked}}
+                    list.addView(web,-1,-2)
+                    textLine("Offline by default. Online search opens the browser only after confirmation.")
+                    row("System","settings") {systemIntent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+packageName))}
                 }
-                MenuPage.ABOUT -> {
+                "plugins" -> {
+                    row("Personal Secretary","person",!voice.active && !pdf.busy) {secretaryDialog=secretary(ark)}
+                    row("Sales drafts","new") {salesExamples()}
+                    row("Tools, memory & PDFs","rules") {pdf.show()}
+                }
+                "about" -> {
                     list.gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                     list.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
-                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.2.1" to 14,
+                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.2.2" to 14,
                         "Formerly ARK LLM." to 13,"Developed by ARKCON & ChatGPT" to 13)) {
                         list.addView(label("",size).apply {text=value;gravity=Gravity.CENTER;setPadding(0,dp(5),0,dp(5))},-1,-2)
                     }
@@ -401,6 +418,11 @@ class Chat:Activity() {
                 }
             }
             val footer=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
+            if(page=="menu") {
+                footer.addView(iconButton("assistant","Model Settings") {renderPage("model")},dp(45),dp(48))
+                footer.addView(iconButton("settings","App Settings") {renderPage("app")},dp(45),dp(48))
+                footer.addView(iconButton("info","About") {renderPage("about")},dp(45),dp(48))
+            }
             footer.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
             footer.addView(label("",14,muted).apply {
                 text=android.text.SpannableString("arkcon").apply {setSpan(android.text.style.ForegroundColorSpan(accent),3,4,33)}
@@ -408,21 +430,42 @@ class Chat:Activity() {
             },-2,-2)
             root.addView(cfd(),-1,dp(1))
             root.addView(footer,-1,dp(54))
+            dialog.navigateBack={
+                when(page) {
+                    "menu"->dialog.dismiss()
+                    "plugins"->renderPage("app")
+                    else->renderPage("menu")
+                }
+            }
             holder.removeAllViews()
-            holder.addView(root,-1,-1)
-            val restoreY=scrollPosition
-            if(restoreY>0) scroll.post {scroll.scrollTo(0,restoreY)}
-            dialog.navigateBack={if(page==MenuPage.MAIN) dialog.dismiss() else renderPage(MenuPage.MAIN)}
+            if(page=="menu") {main=root;holder.addView(root,-1,-1)}
+            else {
+                main?.let {holder.addView(it,-1,-1)}
+                holder.addView(View(this).apply {setBackgroundColor(0x88000000.toInt());setOnClickListener {renderPage("menu")}},-1,-1)
+                val width=(resources.displayMetrics.widthPixels*.8f*.8f).toInt()
+                holder.addView(root,FrameLayout.LayoutParams(width,-1,Gravity.RIGHT))
+            }
         }
         if(Build.VERSION.SDK_INT>=33) dialog.onBackInvokedDispatcher.registerOnBackInvokedCallback(
             android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT
         ) {dialog.navigateBack()}
         navigationRefresh={
             val active=navigationPage
-            if(navigation===dialog && active!=null && renderedSignature!=signature() && canPresentPdf())
-                renderPage(active,true)
+            if(navigation===dialog && active!=null && renderedSignature!=signature() && canPresentPdf()) {
+                renderPage(when(active) {
+                    MenuPage.MODELS->"model";MenuPage.SETTINGS->"app";MenuPage.TOOLS->"plugins";MenuPage.ABOUT->"about"
+                    else->"menu"
+                })
+            }
         }
-        renderPage(initial)
+        renderPage("menu")
+        when(initial) {
+            MenuPage.MODELS->renderPage("model")
+            MenuPage.SETTINGS->renderPage("app")
+            MenuPage.TOOLS->renderPage("plugins")
+            MenuPage.ABOUT->renderPage("about")
+            else->Unit
+        }
         dialog.showSecure()
         dialog.window?.apply {
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
@@ -443,9 +486,9 @@ class Chat:Activity() {
         override fun draw(canvas:Canvas) {
             val x=bounds.exactCenterX();val y=bounds.exactCenterY()
             val r=minOf(x,y)-dp(2)
-            ink.style=Paint.Style.FILL
-            canvas.drawCircle(x,y,r-dp(5),ink)
-            ink.style=Paint.Style.STROKE;ink.strokeWidth=dp(2).toFloat()
+            ink.style=Paint.Style.FILL;ink.color=palette.control
+            canvas.drawCircle(x,y,r-dp(4),ink)
+            ink.style=Paint.Style.STROKE;ink.color=Color.rgb(255,211,0);ink.strokeWidth=dp(2).toFloat()
             val angle=if(android.animation.ValueAnimator.areAnimatorsEnabled()) (SystemClock.uptimeMillis()%960L)*.375f else 0f
             canvas.drawArc(x-r,y-r,x+r,y+r,angle,112f,false,ink)
             if(android.animation.ValueAnimator.areAnimatorsEnabled()) scheduleSelf(tick,SystemClock.uptimeMillis()+16)
@@ -455,12 +498,12 @@ class Chat:Activity() {
         override fun setColorFilter(filter:ColorFilter?) {ink.colorFilter=filter}
         override fun getOpacity()=PixelFormat.TRANSLUCENT
     }
-    private val composerSilver=Color.rgb(185,191,199)
-    private val composerInk=Color.rgb(24,27,31)
+    private val composerInk get()=palette.composerText
+    private val composerIcon get()=palette.controlIcon
     private fun roundedControl():android.graphics.drawable.Drawable {
-        val circle=GradientDrawable().apply {shape=GradientDrawable.OVAL;setColor(composerSilver)}
+        val circle=GradientDrawable().apply {shape=GradientDrawable.OVAL;setColor(palette.control)}
         val ripple=android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x40000000),circle,null)
+            android.content.res.ColorStateList.valueOf(0x40FFFFFF),circle,null)
         return android.graphics.drawable.InsetDrawable(ripple,dp(3),dp(3),dp(3),dp(3))
     }
     private fun pulse(target:View,on:Boolean,rounded:Boolean=true) {
@@ -469,6 +512,12 @@ class Chat:Activity() {
         if(!on && !rounded) target.background=null
     }
     override fun onCreate(savedInstanceState:Bundle?) {
+        val light=getSharedPreferences("appearance",MODE_PRIVATE).getBoolean("lightTheme",false)
+        palette=ArkPalette.forLight(light)
+        if(light) {
+            val lightStyle=resources.getIdentifier("ArkLightTheme","style",packageName)
+            if(lightStyle!=0) setTheme(lightStyle)
+        }
         super.onCreate(savedInstanceState)
         person=Persona.read(this)
         greetingIndex=greetingPrefs.getInt("last",-1)
@@ -479,11 +528,13 @@ class Chat:Activity() {
         pdf.restore(savedInstanceState)
         pendingNavigation=MenuPage.restore(savedInstanceState?.getString("ark_menu_page"))
         window.setDecorFitsSystemWindows(false)
+        val bars=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if(palette.light) bars else 0,bars)
         voice=Voice(this,ark) { render(ark.status.value,ark.turns.value) }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val wide=resources.configuration.screenWidthDp>=640
         val root=column().apply {
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(palette.surface)
             setOnApplyWindowInsetsListener { v,i ->
                 val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
                 val side=maxOf(dp(if(wide) 24 else 12),(v.width-b.left-b.right-dp(900))/2)
@@ -523,7 +574,7 @@ class Chat:Activity() {
         val divider=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         fun rule()=divider.addView(View(this).apply {background=GradientDrawable(
             if(divider.childCount==0) GradientDrawable.Orientation.LEFT_RIGHT else GradientDrawable.Orientation.RIGHT_LEFT,
-            intArrayOf(Color.TRANSPARENT,Color.rgb(108,108,115)))},
+            intArrayOf(Color.TRANSPARENT,palette.divider))},
             LinearLayout.LayoutParams(0,maxOf(1,dp(1)),1f))
         rule()
         topic=label("New chat",14).apply {
@@ -574,12 +625,12 @@ class Chat:Activity() {
         bar=LinearLayout(this).apply {
             gravity=Gravity.CENTER_VERTICAL
             elevation=dp(5).toFloat()
-            background=box(Color.rgb(18,18,20)).apply {cornerRadius=dp(27).toFloat();setStroke(dp(1),Color.DKGRAY)}
+            background=box(palette.composer).apply {cornerRadius=dp(27).toFloat();setStroke(maxOf(1,dp(1)),palette.composerBorder)}
             setPadding(0,dp(2),dp(4),dp(2))
         }
         mic=ImageButton(this).apply {
             setImageDrawable(getDrawable(resources.getIdentifier("i_mic","drawable",packageName)))
-            setColorFilter(composerInk)
+            setColorFilter(composerIcon)
             background=roundedControl()
             scaleType=ImageView.ScaleType.CENTER
             setPadding(0,0,0,0)
@@ -598,7 +649,7 @@ class Chat:Activity() {
             textSize=16f
             setSingleLine(false);maxLines=5
             imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-            setTextColor(Color.WHITE);setHintTextColor(muted)
+            setTextColor(composerInk);setHintTextColor(palette.composerHint)
             background=null
             setPadding(dp(18),dp(12),0,dp(12))
             minimumHeight=dp(50)
@@ -613,7 +664,7 @@ class Chat:Activity() {
         bar.addView(field,LinearLayout.LayoutParams(0,-2,1f))
         bar.addView(mic,dp(48),dp(48))
         action=Button(this).apply {
-            isAllCaps=false;setTextColor(composerInk);background=roundedControl()
+            isAllCaps=false;setTextColor(composerIcon);background=roundedControl()
             minimumWidth=0;minimumHeight=0;minWidth=0;minHeight=0
             setPadding(0,0,0,0);gravity=Gravity.CENTER;stateListAnimator=null
             setOnClickListener {
@@ -648,10 +699,10 @@ class Chat:Activity() {
         }
         root.addView(activityDivider,-1,-2)
         content=root
-        screen=FrameLayout(this).apply {setBackgroundColor(Color.BLACK)}
+        screen=FrameLayout(this).apply {setBackgroundColor(palette.surface)}
         content.visibility=View.INVISIBLE
         lockScreen=column().apply {
-            setBackgroundColor(Color.BLACK);gravity=Gravity.CENTER
+            setBackgroundColor(palette.surface);gravity=Gravity.CENTER
             setPadding(dp(24),dp(24),dp(24),dp(24))
             addView(label("ARK ONE.",25).apply {gravity=Gravity.CENTER;setTypeface(null,Typeface.BOLD)},-1,-2)
             lockMessage=label("Authentication required",15,muted).apply {gravity=Gravity.CENTER;setPadding(0,dp(12),0,dp(16))}
@@ -778,8 +829,8 @@ class Chat:Activity() {
         lastState=s
         val loaded=s.phase in listOf("Ready","Generating","Switching")
         val lamp=when {
-            loaded -> Color.rgb(52,211,124)
-            s.phase in listOf("Loading","Checking","Download","Closing") -> Color.rgb(255,211,0)
+            loaded -> palette.loaded
+            s.phase in listOf("Loading","Checking","Download","Closing") -> palette.loading
             else -> accent
         }
         brand.text=wordmark()
@@ -807,10 +858,10 @@ class Chat:Activity() {
         mic.contentDescription=if(voice.active) "End voice chat" else "Start voice chat"
         val listening=voice.active && listOf("Starting","Listening","Recognizing","Thinking").any {voice.phase.startsWith(it)}
         pulse(mic,listening)
-        mic.setColorFilter(composerInk)
+        mic.setColorFilter(composerIcon)
         val chat=s.phase=="Ready" || s.phase=="Generating"
         pulse(action,s.phase=="Generating" && !voice.active,chat)
-        action.setTextColor(if(chat) composerInk else Color.WHITE)
+        action.setTextColor(if(chat) composerIcon else composerInk)
         val setup=s.phase in listOf("Install","Download")
         progress.visibility=if(s.phase in listOf("Checking","Loading","Download","Closing")) View.VISIBLE else View.GONE
         progress.isIndeterminate=s.percent<0
@@ -861,10 +912,10 @@ class Chat:Activity() {
                 messages.addView(View(this).apply {
                     visibility=if(index==0) View.GONE else View.VISIBLE
                     background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                        intArrayOf(Color.TRANSPARENT,Color.rgb(108,108,115),Color.TRANSPARENT))
+                        intArrayOf(Color.TRANSPARENT,palette.divider,Color.TRANSPARENT))
                 },LinearLayout.LayoutParams(-1,maxOf(1,dp(1))).apply {bottomMargin=dp(6)})
                 messages.addView(label(turn.question,messageSize()-1).apply {
-                    setTextIsSelectable(true);background=box(Color.rgb(38,36,43));setPadding(dp(15),dp(12),dp(15),dp(12))
+                    setTextIsSelectable(true);background=box(palette.bubble);setPadding(dp(15),dp(12),dp(15),dp(12))
                 },LinearLayout.LayoutParams(-2,-2).apply { gravity=Gravity.END;leftMargin=dp(if(resources.configuration.screenWidthDp>=640) 110 else 30);topMargin=dp(12) })
                 last=label("",messageSize()).apply {
                     text=replyText(turn)
