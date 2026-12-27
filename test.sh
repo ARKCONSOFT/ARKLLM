@@ -2,6 +2,7 @@ set -e
 cd "$(dirname "$0")"
 python3 history_test.py
 python3 private_window_test.py
+bash native_symbols_test.sh
 cd build
 java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -cp "code.jar:$(echo deps/*.jar|tr ' ' ':')" ../AppLockGateTest.kt ../VaultCoreTest.kt ../RegressionTest.kt ../MemoryTest.kt ../GuardTest.kt ../ModelTest.kt ../SecretaryTest.kt ../WindowTest.kt ../BusinessTest.kt ../LearningTest.kt ../SalesTest.kt -d check.jar
 java -cp 'code.jar:check.jar:deps/*' dev.arkcon.llm.WindowTestKt

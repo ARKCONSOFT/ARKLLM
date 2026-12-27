@@ -51,7 +51,7 @@ java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-st
 java -Xmx3g -cp r8.jar com.android.tools.r8.D8 --min-api 31 --lib "$android" --output dex code.jar deps/*.jar
 cp dex/classes*.dex bundle/
 if [[ "${ARK_SKIP_NATIVE:-0}" != 1 ]]; then
-    cp native/libarkgguf.so bundle/lib/arm64-v8a/
+    cp native-release/libarkgguf.so bundle/lib/arm64-v8a/
     cp llama.cpp/LICENSE bundle/llama.cpp-LICENSE
 fi
 sed 's/<manifest /<manifest package="dev.arkcon.llm" /' ../app/src/main/AndroidManifest.xml >AndroidManifest.xml

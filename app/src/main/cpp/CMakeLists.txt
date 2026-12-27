@@ -12,6 +12,11 @@ set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 set(GGML_CUDA OFF CACHE BOOL "" FORCE)
+# Keep optimized Release settings, but generate DWARF for a separate symbol file.
+add_compile_options($<$<CONFIG:Release>:-g>)
 add_subdirectory("${LLAMA_DIR}" llama-build)
 add_library(arkgguf SHARED arkgguf.cpp)
 target_link_libraries(arkgguf PRIVATE llama android log)
+
+
+target_link_options(arkgguf PRIVATE "-Wl,--build-id=sha1")
