@@ -5,3 +5,9 @@ keys/
 *.keystore
 *.idsig
 local.properties
+
+# Release signing backups and password files must stay outside source control.
+ARK_KEYSTORE_B64*.txt
+*.pfx
+*.keypass
+*keypass*.txt
