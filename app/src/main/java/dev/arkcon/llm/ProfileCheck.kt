@@ -45,7 +45,8 @@ object ProfileCheck {
         val explicit=action.containsMatchIn(q) || q.startsWith("using only my saved profile, give my ") ||
             (q.startsWith("is my ") || q.startsWith("did i ") || q.startsWith("do i ")) && tail.containsMatchIn(q)
         if(!explicit) return null
-        return compare(profile,q) ?: "Could not verify this request from saved memory. Try: Verify against my saved profile: current city: London."
+        val request=q.removeSuffix(" do not update or overwrite my existing memory.")
+        return compare(profile,request) ?: "Could not verify this request from saved memory. Try: Verify against my saved profile: current city: London."
     }
     private fun compare(profile:String,q:String):String? {
         if(q.length>1320) return null

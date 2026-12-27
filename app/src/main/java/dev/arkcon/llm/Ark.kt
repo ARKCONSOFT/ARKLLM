@@ -96,7 +96,7 @@ class Ark:Application() {
     private var contextSize=2048
     val capacity get()="${contextSize/1024}K"
     private var backend=""
-    private var visible=false
+    @Volatile private var visible=false
     private var timer:Job?=null
     private var pendingRelease=false
     private var verified=false
@@ -113,6 +113,7 @@ class Ark:Application() {
     }
     fun leave() {
         visible=false
+        timer?.cancel()
         timer=scope.launch { delay(120000); if(!visible) release() }
     }
     private val settings by lazy { getSharedPreferences("local_models",MODE_PRIVATE) }
@@ -334,7 +335,7 @@ class Ark:Application() {
                                     val moment=now()
                                     if(events==1 || moment>=nextPaint) {
                                         turns.value=old+Turn(q,if(extending) before+" "+part else part.toString(),displayPersona)
-                                        nextPaint=moment+50L
+                                        nextPaint=moment+if(visible) 65L else 350L
                                     }
                                     !rejected
                                 }
@@ -376,7 +377,7 @@ class Ark:Application() {
     }
     private fun release() {
         pendingRelease=true
-        if(status.value.phase in listOf("Generating","Loading","Switching")) return
+        if(status.value.phase in listOf("Generating","Loading","Switching","Checking")) return
         val e=engine;val native=gguf
         if(e==null && native==null) return
         engine=null;gguf=null
@@ -389,9 +390,9 @@ class Ark:Application() {
     }
     override fun onTrimMemory(level:Int) {
         super.onTrimMemory(level)
-        if(level in 10..15 || level>=40) release()
+        if(!visible && (level in 10..15 || level>=40)) release()
     }
-    override fun onLowMemory() { super.onLowMemory(); release() }
+    override fun onLowMemory() { super.onLowMemory(); if(!visible) release() }
 }
 
 

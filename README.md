@@ -1,3 +1,7 @@
+# ARK ONE. 5.3.0 — Stability and optimization candidate
+Upgrade in place. Keep existing app data. Same three models, package and signing identity. Changes cover read-only profile verification, bounded retries for short downloads, retained verified files on failed installation, history allocation and preference writes, background streaming and release timers. No schema change.
+Device validation pending. Compare cold launch, first output, switching, memory, power and temperature against 5.2.5 under matching conditions. Check offline history after restart, resume an interrupted model download, test all three engines and check the read-only profile prompt in MemoryTest.kt. Legacy migration and cleanup need a disposable test database.
+
 # ARK ONE. 5.2.5 — Personal Intelligence
 Expanded local English saved-profile verification. Recognized checks with unsupported claims report that verification was unavailable. Device testing pending. Upgrade in place from 5.2.3 without clearing app data.
 

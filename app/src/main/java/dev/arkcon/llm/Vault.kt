@@ -125,6 +125,7 @@ class Vault(ctx:Context):SQLiteOpenHelper(ctx.applicationContext,"chat.db",null,
             }
         }
     }
+    private val codec by lazy { Gson() }
     private fun readBook(db:SQLiteDatabase):Book {
         val out=java.io.ByteArrayOutputStream()
         db.rawQuery("SELECT n,payload FROM vault ORDER BY n",null).use {
@@ -137,12 +138,12 @@ class Vault(ctx:Context):SQLiteOpenHelper(ctx.applicationContext,"chat.db",null,
         }
         if(out.size()==0) return Book()
         val data=VaultCipher.open(out.toByteArray(),key(false))
-        return checkNotNull(Gson().fromJson(String(data,Charsets.UTF_8),Book::class.java)) {"Invalid encrypted chat history."}
+        return checkNotNull(data.inputStream().reader(Charsets.UTF_8).use { codec.fromJson(it,Book::class.java) }) {"Invalid encrypted chat history."}
     }
     // Require a writable connection so pending secure cleanup cannot be bypassed by a read-only fallback.
     fun read():Book=readBook(writableDatabase)
     private fun writeBook(db:SQLiteDatabase,b:Book) {
-        val data=VaultCipher.seal(Gson().toJson(b).toByteArray(Charsets.UTF_8),key(true))
+        val data=VaultCipher.seal(codec.toJson(b).toByteArray(Charsets.UTF_8),key(true))
         db.delete("vault",null,null)
         var i=0
         while(i<data.size) {
@@ -200,6 +201,6 @@ class CompatibleHistory(private val ctx:Context) {
         saveTurn(book,id,turn,previous,System.currentTimeMillis())
         vault.save(book)
         // The encrypted Book itself retains the active chat even if this pref write fails.
-        check(prefs.edit().putString("thread",book.current).commit()) {"Chat saved; could not save selected chat."}
+        if(prefs.getString("thread",null)!=book.current) check(prefs.edit().putString("thread",book.current).commit()) {"Chat saved; could not save selected chat."}
     }
 }

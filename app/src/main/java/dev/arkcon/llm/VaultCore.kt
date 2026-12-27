@@ -67,7 +67,7 @@ fun saveTurn(book:Book,selected:String,turn:Turn,previous:Turn?,now:Long) {
         log.rows=log.rows.dropLast(1)+turn
         log.stamps=oldStamps.dropLast(1)+oldStamps.last().copy(updatedAt=now)
     } else {
-        val latestId=book.chats.flatMap {it.stamps.orEmpty()}.mapNotNull {it.rowId}.maxOrNull()?.coerceAtLeast(0L) ?: 0L
+        val latestId=book.chats.asSequence().flatMap {it.stamps.orEmpty().asSequence()}.mapNotNull {it.rowId}.maxOrNull()?.coerceAtLeast(0L) ?: 0L
         check(latestId<Long.MAX_VALUE) {"Chat history row ID capacity reached."}
         log.rows=log.rows+turn
         log.stamps=oldStamps+TurnStamp(latestId+1,now)

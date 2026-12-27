@@ -33,6 +33,9 @@ fun main() {
     check(facts.recall("I live in Dubai. Write a message.","A")==null)
     check(facts.recall(claims.replace("I graduated in 2014","I like jazz"),"A")!!.startsWith("Could not verify"))
     check(facts.append(claims)==facts)
+    val phonePrompt="I live in London, my primary language is English, and I graduated in 2020.\n\nCheck each claim against my saved profile.\nDo not update or overwrite my existing memory."
+    check(facts.recall(phonePrompt,"A")=="Current city: Incorrect. Sharjah.\nPrimary language: Incorrect. Malayalam.\nGraduation year: Incorrect. 2012.")
+    check(facts.append(phonePrompt)==facts)
     val alternateQuery="Please verify against my saved memory: I live in Dubai and I graduated in 2014."
     check(facts.recall(alternateQuery,"A")=="Current city: Incorrect. Sharjah.\nGraduation year: Incorrect. 2012.")
     check(other.recall(alternateQuery,"A")=="Current city: Correct. Dubai.\nGraduation year: Correct. 2014.")

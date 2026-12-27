@@ -414,7 +414,7 @@ class Chat:Activity() {
                 "about" -> {
                     list.gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                     list.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
-                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.2.5" to 14,
+                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.3.0" to 14,
                         "Formerly ARK LLM." to 13,"Developed by ARKCON & ChatGPT" to 13)) {
                         list.addView(label("",size).apply {text=value;gravity=Gravity.CENTER;setPadding(0,dp(5),0,dp(5))},-1,-2)
                     }
@@ -834,7 +834,15 @@ class Chat:Activity() {
     }
     private fun replyText(turn:Turn):CharSequence = android.text.SpannableStringBuilder().append(styledName(turn.personality.orEmpty().ifBlank {person.name})).append("\n").append(turn.answer.ifEmpty {"…"})
     private fun messageSize()=listOf(15,17,20)[getSharedPreferences("appearance",MODE_PRIVATE).getInt("font",1).coerceIn(0,2)]
-    private fun bottom() { scroll.post { scroll.scrollTo(0,scroll.getChildAt(0).height) } }
+    private var bottomQueued=false
+    private fun bottom() {
+        if(bottomQueued) return
+        bottomQueued=true
+        scroll.post {
+            bottomQueued=false
+            if(scroll.isAttachedToWindow) scroll.scrollTo(0,scroll.getChildAt(0).height)
+        }
+    }
     private fun render(s:State,t:List<Turn>) {
         activityDivider.update(s.phase, s.phase=="Generating" && t.lastOrNull()?.answer.isNullOrEmpty())
         navigationRefresh?.invoke()

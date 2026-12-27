@@ -63,7 +63,8 @@ class Transfer: Service() {
                 if(part.length()>spec.bytes) check(part.delete())
                 for(i in 0..5) {
                     try {
-                        while(part.length()<spec.bytes) receive()
+                        if(part.length()<spec.bytes) receive()
+                        if(part.length()!=spec.bytes) throw EOFException("Download incomplete. Tap Retry.")
                         break
                     } catch(e:IOException) {
                         if(i==5) throw e
@@ -73,10 +74,15 @@ class Transfer: Service() {
                 }
                 progress("Checking SHA-256…",100)
                 if(!part.verified(spec)) {
-                    part.delete()
-                    error("Download corrupted. Please retry.")
+                    check(part.delete()) {"Could not remove incomplete download. Check storage."}
+                    error("Model checksum mismatch. Tap Retry for a fresh download.")
                 }
-                check(part.renameTo(model)) { "Could not install the verified model." }
+                currentCoroutineContext().ensureActive()
+                try {
+                    android.system.Os.rename(part.absolutePath,model.absolutePath)
+                } catch(e:android.system.ErrnoException) {
+                    error("Could not install verified file (errno ${e.errno}). File retained. Check storage and retry.")
+                }
             }
             withContext(Dispatchers.Main) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -102,6 +108,9 @@ class Transfer: Service() {
                 200 -> pos=0L
                 else -> throw IOException("Model server returned HTTP $code. Retry on Wi-Fi.")
             }
+            val expected=c.contentLengthLong
+            check(expected<0 || expected in 1L..(spec.bytes-pos)) { "Unexpected model response length." }
+            check(noBackupFilesDir.usableSpace>=spec.spaceNeeded(pos)) {"Free storage for the remaining download plus 800 MB, then retry."}
             val start=pos
             var tick=0L
             c.inputStream.use { input ->
@@ -123,10 +132,11 @@ class Transfer: Service() {
                     }
                 }
             }
-            if(pos==start) throw EOFException("Download paused. Tap Retry.")
+            if(pos==start || (expected>=0 && pos-start!=expected)) throw EOFException("Download paused. Tap Retry.")
         } finally { c.disconnect() }
     }
     override fun onTimeout(startId:Int,fgsType:Int) {
+        work?.cancel()
         ark.fail(IOException("Android paused the download. Tap Retry."))
         stopSelf()
     }
