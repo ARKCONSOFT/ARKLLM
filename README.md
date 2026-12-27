@@ -1,5 +1,7 @@
-# ARK ONE. 5.2.2 — Personal Intelligence
+# ARK ONE. 5.2.3 — Personal Intelligence
 Upgrade in place from 5.0.0 with the same package and persistent release certificate; do not clear app data.
+v5.2.3 is a startup stability hotfix: initialize a safe dark palette, apply the optional light theme after Activity creation, set secure window flags first, defer insets appearance until content is attached, and guard stale menu restoration. The reported crash requires device verification. No persisted data or model format changes.
+
 v5.2.2 restores the original v5.1.6 navigation drawer and nested footer pages. The composer has a light-grey fill, black circular microphone/send controls and white icons in both themes. Choose Dark or Light via App Settings → Theme; preference is saved locally. The original dual CFD status glow and persistent signing certificate are retained. Device testing is still required.
 
 v5.2.1 introduced a full-height 80% right-side menu with direct Work tools, Models, Settings, About and separate history; live busy-state guards, secure back navigation and page restoration; silver-grey circular microphone and send controls with the existing activity animation. The persistent signing certificate is unchanged.

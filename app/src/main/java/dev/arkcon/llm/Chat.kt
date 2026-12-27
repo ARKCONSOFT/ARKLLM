@@ -13,7 +13,7 @@ class Chat:Activity() {
     private val ark get()=application as Ark
     private val ui=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
-    internal lateinit var palette:ArkPalette
+    internal var palette:ArkPalette=ArkPalette.forLight(false)
         private set
     private val accent get()=palette.accent
     private val muted get()=palette.muted
@@ -48,6 +48,7 @@ class Chat:Activity() {
         greetingPrefs.edit().putInt("last",greetingIndex).apply()
         openingHour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     }
+    private var uiReady=false
     private lateinit var voice:Voice
     private lateinit var content:LinearLayout
     private lateinit var screen:FrameLayout
@@ -85,7 +86,16 @@ class Chat:Activity() {
         if(!canPresentPdf() || !::input.isInitialized) return
         val target=pendingNavigation ?: return
         pendingNavigation=null
-        input.post {if(canPresentPdf() && navigation==null) showNavigation(target)}
+        input.post {
+            if(canPresentPdf() && navigation==null) {
+                // A stale saved drawer must not prevent the chat from opening.
+                try { showNavigation(target) }
+                catch(e:RuntimeException) {
+                    navigation?.dismiss();navigation=null;navigationPage=null;navigationRefresh=null
+                    android.util.Log.w("ArkStartup","Saved drawer could not be restored: "+e.javaClass.simpleName)
+                }
+            }
+        }
     }
     private val settingsWork by lazy {WorkTools(this,pdf)}
     private var searchDialog:android.app.AlertDialog?=null
@@ -208,6 +218,7 @@ class Chat:Activity() {
                 setBackgroundColor(palette.drawer)
                 setPadding(dp(12),dp(8),dp(12),dp(5))
             }
+            if(page=="menu") main=root
             val head=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
             if(page!="menu") head.addView(iconButton("back","Back") {renderPage(if(page=="plugins") "app" else "menu")},dp(40),dp(48))
             head.addView(label("",21).apply {
@@ -297,7 +308,7 @@ class Chat:Activity() {
                     list.addView(feedback)
                     ui.launch {
                         val chats=try {ark.chatSummaries()} catch(e:Exception) {feedback.text="Unable to read chats.";return@launch}
-                        if(navigation!==dialog || main!==root || !canPresentPdf() || stamp!=renderId && navigationPage==MenuPage.MAIN) return@launch
+                        if(navigation!==dialog || main!==root || !canPresentPdf() || stamp!=renderId) return@launch
                         list.removeView(feedback)
                         if(chats.isEmpty()) {feedback.text="No saved chats yet.";list.addView(feedback)}
                         var group=""
@@ -403,7 +414,7 @@ class Chat:Activity() {
                 "about" -> {
                     list.gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                     list.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
-                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.2.2" to 14,
+                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.2.3" to 14,
                         "Formerly ARK LLM." to 13,"Developed by ARKCON & ChatGPT" to 13)) {
                         list.addView(label("",size).apply {text=value;gravity=Gravity.CENTER;setPadding(0,dp(5),0,dp(5))},-1,-2)
                     }
@@ -512,13 +523,25 @@ class Chat:Activity() {
         if(!on && !rounded) target.background=null
     }
     override fun onCreate(savedInstanceState:Bundle?) {
-        val light=getSharedPreferences("appearance",MODE_PRIVATE).getBoolean("lightTheme",false)
-        palette=ArkPalette.forLight(light)
-        if(light) {
-            val lightStyle=resources.getIdentifier("ArkLightTheme","style",packageName)
-            if(lightStyle!=0) setTheme(lightStyle)
-        }
         super.onCreate(savedInstanceState)
+        // Keep the normal dark Activity startup path. Never open the window decor
+        // early just to configure appearance. Apply an optional theme before views.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val light=runCatching {
+            getSharedPreferences("appearance",MODE_PRIVATE).all["lightTheme"] == true
+        }.getOrDefault(false)
+        val lightStyle=if(light) resources.getIdentifier("ArkLightTheme","style",packageName) else 0
+        if(lightStyle!=0) {
+            try {
+                setTheme(lightStyle)
+                palette=ArkPalette.forLight(true)
+            } catch(e:RuntimeException) {
+                // A theme failure must not stop the app from opening.
+                val darkStyle=resources.getIdentifier("ArkTheme","style",packageName)
+                if(darkStyle!=0) setTheme(darkStyle)
+                android.util.Log.w("ArkStartup","Light theme unavailable: "+e.javaClass.simpleName)
+            }
+        }
         person=Persona.read(this)
         greetingIndex=greetingPrefs.getInt("last",-1)
         if(greetingIndex<0) rotateGreeting()
@@ -528,10 +551,7 @@ class Chat:Activity() {
         pdf.restore(savedInstanceState)
         pendingNavigation=MenuPage.restore(savedInstanceState?.getString("ark_menu_page"))
         window.setDecorFitsSystemWindows(false)
-        val bars=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window.insetsController?.setSystemBarsAppearance(if(palette.light) bars else 0,bars)
-        voice=Voice(this,ark) { render(ark.status.value,ark.turns.value) }
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        voice=Voice(this,ark) { if(uiReady) render(ark.status.value,ark.turns.value) }
         val wide=resources.configuration.screenWidthDp>=640
         val root=column().apply {
             setBackgroundColor(palette.surface)
@@ -629,7 +649,8 @@ class Chat:Activity() {
             setPadding(0,dp(2),dp(4),dp(2))
         }
         mic=ImageButton(this).apply {
-            setImageDrawable(getDrawable(resources.getIdentifier("i_mic","drawable",packageName)))
+            val micIcon=resources.getIdentifier("i_mic","drawable",packageName)
+            setImageResource(if(micIcon!=0) micIcon else android.R.drawable.ic_btn_speak_now)
             setColorFilter(composerIcon)
             background=roundedControl()
             scaleType=ImageView.ScaleType.CENTER
@@ -720,6 +741,14 @@ class Chat:Activity() {
         screen.addView(content,-1,-1)
         screen.addView(lockScreen,-1,-1)
         setContentView(screen)
+        uiReady=true
+        // The content is attached before interacting with the insets controller.
+        screen.post {
+            if(!isFinishing && !isDestroyed) runCatching {
+                val bars=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                screen.windowInsetsController?.setSystemBarsAppearance(if(palette.light) bars else 0,bars)
+            }
+        }
         ui.launch { combine(ark.status,ark.turns) { s,t -> s to t }.collect { (s,t) -> render(s,t) } }
     }
     private fun chooseChat(id:String,fresh:Boolean=false) {
@@ -1054,6 +1083,7 @@ class Chat:Activity() {
         super.onStop()
     }
     override fun onDestroy() {
+        uiReady=false
         gate.pending?.let {cancelAuthentication(it)}
         pdf.destroy(isChangingConfigurations)
         ui.cancel();super.onDestroy()
