@@ -10,6 +10,11 @@ fun main(){
     check(Drafting.scope("EC Mode please rewrite")=="WhatsApp")
     check(Drafting.scope("How much is 2+2?")=="General")
     val lesson=Lesson(q,"Private quote AED 16","Keep it friendly","WhatsApp")
+    check(Learning.decode("[]")==emptyList<Lesson>())
+    check(Learning.decode(com.google.gson.Gson().toJson(listOf(lesson)))==listOf(lesson))
+    for(bad in listOf("[{","null","[null]","{}", """[{"request":null}]""", """[{},{"rule":null}]""")) {
+        check(Learning.decode(bad)==null)
+    }
     val list=listOf(lesson)
     check(Drafting.exact(q,list)==lesson.correction)
     check(Drafting.exact(q.replace("Giri","Ravi"),list)==null)

@@ -9,17 +9,33 @@ class Learning(private val host:Chat) {
     private var dialog:AlertDialog?=null
     fun close(){dialog?.dismiss();dialog=null}
     companion object {
-        fun read(ctx:Context):List<Lesson> {
-            val data=ctx.getSharedPreferences("lessons",Context.MODE_PRIVATE).getString("items","[]")
-            return Gson().fromJson(data,Array<Lesson>::class.java)?.toList().orEmpty()
+        fun decode(data:String):List<Lesson>? {
+            // Gson can assign null even to non-null Kotlin fields.
+            val rows=try { Gson().fromJson(data,Array<Lesson?>::class.java) }
+                catch(_:com.google.gson.JsonParseException) { return null }
+            return rows?.map { row ->
+                if(row==null || listOf<String?>(row.request,row.correction,row.rule,row.scope).contains(null)) return null
+                row
+            }
         }
+        private fun load(ctx:Context):List<Lesson>? {
+            val data=try {ctx.getSharedPreferences("lessons",Context.MODE_PRIVATE).getString("items","[]")}
+                catch(_:ClassCastException) {return null}
+            return data?.let {decode(it)}
+        }
+        fun read(ctx:Context):List<Lesson> = load(ctx).orEmpty()
+    }
+    private fun editable():List<Lesson>? {
+        val items=load(host)
+        if(items==null) Toast.makeText(host,"Could not read saved corrections. Original data kept.",Toast.LENGTH_LONG).show()
+        return items
     }
     private fun store(items:List<Lesson>) {
         host.getSharedPreferences("lessons",Context.MODE_PRIVATE).edit().putString("items",Gson().toJson(items)).apply()
     }
     fun list() {
         close()
-        val items=read(host).reversed()
+        val items=editable()?.reversed() ?: return
         val d=AlertDialog.Builder(host).setTitle("Saved corrections").setNegativeButton("Close",null)
         if(items.isEmpty()) d.setMessage("After a reply, tap Teach to save a correction or a reusable rule on this device.")
         else d.setItems(items.map {it.scope+" • "+it.request.take(55)}.toTypedArray()) {_,i->
@@ -29,7 +45,7 @@ class Learning(private val host:Chat) {
     }
     fun edit(turn:Turn) {
         close()
-        val old=read(host).find {it.request==turn.question.trim()}
+        val old=(editable() ?: return).find {it.request==turn.question.trim()}
         val column=LinearLayout(host).apply {orientation=LinearLayout.VERTICAL;setPadding(36,16,36,16)}
         fun note(s:String){column.addView(TextView(host).apply {text=s;setPadding(0,16,0,8)})}
         fun field(value:String)=EditText(host).apply {
@@ -49,7 +65,7 @@ class Learning(private val host:Chat) {
             .setNegativeButton("Cancel",null).setPositiveButton("Save",null)
         if(old!=null) builder.setNeutralButton("Delete") {_,_->
             dialog=AlertDialog.Builder(host).setMessage("Delete this saved correction and its rule?")
-                .setPositiveButton("Delete") {_,_->store(read(host)-old);list()}
+                .setPositiveButton("Delete") {_,_->editable()?.let {store(it-old);list()}}
                 .setNegativeButton("Cancel",null).showSecure()
         }
         val d=builder.showSecure()
@@ -63,7 +79,8 @@ class Learning(private val host:Chat) {
                 a.toByteArray().size>12000 -> answer.error="Use at most 12,000 UTF-8 bytes."
                 else -> {
                     val key=turn.question.trim()
-                    store(read(host).filterNot {it.request==key}+Lesson(key,a,r,scope.selectedItem.toString()))
+                    val items=editable() ?: return@setOnClickListener
+                    store(items.filterNot {it.request==key}+Lesson(key,a,r,scope.selectedItem.toString()))
                     d.dismiss()
                     Toast.makeText(host,"Saved for future requests",Toast.LENGTH_SHORT).show()
                 }

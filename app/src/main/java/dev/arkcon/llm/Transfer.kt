@@ -4,6 +4,8 @@ import android.app.*
 import android.content.*
 import android.os.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.*
 import java.net.*
 import java.security.MessageDigest
@@ -28,6 +30,8 @@ suspend fun File.verified(spec:LocalModel): Boolean {
 }
 
 class Transfer: Service() {
+    // A cancelled HTTP read can outlive its service. Serialize access to the partial file.
+    private companion object { val fileAccess=Mutex() }
     private val ark get() = application as Ark
     private lateinit var spec:LocalModel
     private val part get()=File(noBackupFilesDir,spec.key+".part")
@@ -43,7 +47,7 @@ class Transfer: Service() {
         .setContentIntent(PendingIntent.getActivity(this,0,Intent(this,Chat::class.java),PendingIntent.FLAG_IMMUTABLE))
         .setProgress(100,p.coerceAtLeast(0),p<0).setOngoing(true).build()
     private var last=0L
-    private fun progress(s:String,p:Int=-1) {
+    private suspend fun progress(s:String,p:Int=-1) = withContext(Dispatchers.Main.immediate) {
         ark.status.value=State("Download",s,p)
         val now=SystemClock.elapsedRealtime()
         if(now-last>2000 || p<0) {
@@ -53,36 +57,20 @@ class Transfer: Service() {
     }
     override fun onStartCommand(intent:Intent?,flags:Int,id:Int):Int {
         if(work?.isActive==true) return START_NOT_STICKY
-        spec=ark.selected
-        nm.createNotificationChannel(NotificationChannel("model","Model download",NotificationManager.IMPORTANCE_LOW))
-        startForeground(1,note("Connecting…",-1))
-        lock=getSystemService(PowerManager::class.java)!!.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"ark:model")
-        lock.acquire(6*3600000L)
+        try {
+            spec=ark.selected
+            nm.createNotificationChannel(NotificationChannel("model","Model download",NotificationManager.IMPORTANCE_LOW))
+            startForeground(1,note("Connecting…",-1))
+            lock=getSystemService(PowerManager::class.java)!!.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"ark:model")
+            lock.acquire(6*3600000L)
+        } catch(e:RuntimeException) {
+            ark.fail(e)
+            stopSelf(id)
+            return START_NOT_STICKY
+        }
         work=scope.launch {
             val result=runCatching {
-                if(part.length()>spec.bytes) check(part.delete())
-                for(i in 0..5) {
-                    try {
-                        if(part.length()<spec.bytes) receive()
-                        if(part.length()!=spec.bytes) throw EOFException("Download incomplete. Tap Retry.")
-                        break
-                    } catch(e:IOException) {
-                        if(i==5) throw e
-                        progress("Connection interrupted. Retrying…")
-                        delay(2000L shl i)
-                    }
-                }
-                progress("Checking SHA-256…",100)
-                if(!part.verified(spec)) {
-                    check(part.delete()) {"Could not remove incomplete download. Check storage."}
-                    error("Model checksum mismatch. Tap Retry for a fresh download.")
-                }
-                currentCoroutineContext().ensureActive()
-                try {
-                    android.system.Os.rename(part.absolutePath,model.absolutePath)
-                } catch(e:android.system.ErrnoException) {
-                    error("Could not install verified file (errno ${e.errno}). File retained. Check storage and retry.")
-                }
+                fileAccess.withLock { install() }
             }
             withContext(Dispatchers.Main) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -91,6 +79,33 @@ class Transfer: Service() {
             }
         }
         return START_NOT_STICKY
+    }
+    private suspend fun install() {
+        currentCoroutineContext().ensureActive()
+        if(part.length()>spec.bytes) check(part.delete())
+        for(i in 0..5) {
+            try {
+                if(part.length()<spec.bytes) receive()
+                if(part.length()!=spec.bytes) throw EOFException("Download incomplete. Tap Retry.")
+                break
+            } catch(e:IOException) {
+                if(i==5) throw e
+                progress("Connection interrupted. Retrying…")
+                delay(2000L shl i)
+            }
+        }
+        progress("Checking SHA-256…",100)
+        if(!part.verified(spec)) {
+            currentCoroutineContext().ensureActive()
+            check(part.delete()) {"Could not remove incomplete download. Check storage."}
+            error("Model checksum mismatch. Tap Retry for a fresh download.")
+        }
+        currentCoroutineContext().ensureActive()
+        try {
+            android.system.Os.rename(part.absolutePath,model.absolutePath)
+        } catch(e:android.system.ErrnoException) {
+            error("Could not install verified file (errno ${e.errno}). File retained. Check storage and retry.")
+        }
     }
     private suspend fun receive() {
         var pos=part.length()
@@ -119,6 +134,7 @@ class Transfer: Service() {
                     while(pos<spec.bytes) {
                         currentCoroutineContext().ensureActive()
                         val n=input.read(buf)
+                        currentCoroutineContext().ensureActive()
                         if(n<0) break
                         check(pos+n<=spec.bytes) { "Wrong model size." }
                         out.write(buf,0,n)
