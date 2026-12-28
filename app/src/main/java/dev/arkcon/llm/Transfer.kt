@@ -53,11 +53,17 @@ class Transfer: Service() {
     }
     override fun onStartCommand(intent:Intent?,flags:Int,id:Int):Int {
         if(work?.isActive==true) return START_NOT_STICKY
+        try {
         spec=ark.selected
         nm.createNotificationChannel(NotificationChannel("model","Model download",NotificationManager.IMPORTANCE_LOW))
         startForeground(1,note("Connecting…",-1))
         lock=getSystemService(PowerManager::class.java)!!.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"ark:model")
         lock.acquire(6*3600000L)
+        } catch(e:Exception) {
+            ark.fail(e)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         work=scope.launch {
             val result=runCatching {
                 if(part.length()>spec.bytes) check(part.delete())
@@ -114,11 +120,13 @@ class Transfer: Service() {
             val start=pos
             var tick=0L
             c.inputStream.use { input ->
-                FileOutputStream(part,pos>0).buffered(128*1024).use { out ->
+                FileOutputStream(part,pos>0).use { out ->
                     val buf=ByteArray(256*1024)
                     while(pos<spec.bytes) {
                         currentCoroutineContext().ensureActive()
                         val n=input.read(buf)
+                        // A blocked read can return after cancellation: do not write or report it.
+                        currentCoroutineContext().ensureActive()
                         if(n<0) break
                         check(pos+n<=spec.bytes) { "Wrong model size." }
                         out.write(buf,0,n)

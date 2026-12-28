@@ -11,11 +11,25 @@ class Learning(private val host:Chat) {
     companion object {
         fun read(ctx:Context):List<Lesson> {
             val data=ctx.getSharedPreferences("lessons",Context.MODE_PRIVATE).getString("items","[]")
-            return Gson().fromJson(data,Array<Lesson>::class.java)?.toList().orEmpty()
+            return decode(data)
+        }
+        @Suppress("SENSELESS_COMPARISON","USELESS_CAST")
+        fun decode(data:String?):List<Lesson> {
+            // Gson can leave nulls in non-null Kotlin fields, so check each entry.
+            val raw=runCatching { Gson().fromJson(data,Array<Lesson?>::class.java) }.getOrNull() ?: return emptyList()
+            return raw.filterNotNull().filter {
+                it.request!=null && it.correction!=null && it.rule!=null && it.scope!=null
+            }
         }
     }
     private fun store(items:List<Lesson>) {
-        host.getSharedPreferences("lessons",Context.MODE_PRIVATE).edit().putString("items",Gson().toJson(items)).apply()
+        val prefs=host.getSharedPreferences("lessons",Context.MODE_PRIVATE)
+        val edit=prefs.edit()
+        // Keep the original text if some of it could not be read, so saving does not destroy it.
+        val old=prefs.getString("items",null)
+        val total=runCatching { Gson().fromJson(old,Array<Any?>::class.java)?.size ?: 0 }.getOrNull()
+        if(old!=null && total!=decode(old).size) edit.putString("items_backup",old)
+        edit.putString("items",Gson().toJson(items)).apply()
     }
     fun list() {
         close()
