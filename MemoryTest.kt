@@ -44,6 +44,34 @@ fun main() {
     check(Notes("",facts.profile).recall(alternateQuery,"A")!!.lines().all { "No unambiguous" in it })
     check(facts.recall("Verify my saved data about my passport","A")!!.startsWith("Could not verify"))
     check(facts.append(alternateQuery)==facts)
+    val city="Current city: Incorrect. Sharjah."
+    val language="Primary language: Correct. Malayalam."
+    val graduation="Graduation year: Incorrect. 2012."
+    val three=listOf(city,language,graduation).joinToString("\n")
+    val phoneCases=listOf(
+        "I live in Dubai.\nMy primary language is Malayalam.\nI graduated in 2014.\n\nVerify each statement independently against my saved profile.\nCorrect any incorrect information.\nDo not update my existing memory." to three,
+        "Verify against my saved memory:\nI live in Dubai.\nMy primary language is Malayalam.\nI graduated in 2014." to three,
+        "Verify against my saved profile: current city: London." to city,
+        "Verify against my saved profile:\nCurrent city: Dubai.\nPrimary language: Malayalam.\nGraduation year: 2014." to three,
+        "Verify against my saved profile: graduation year: 2014." to graduation,
+        "Verify against my saved profile: primary language: English." to "Primary language: Incorrect. Malayalam.",
+        "Verify against my saved profile: current city: Dubai, graduation year: 2014." to (city+"\n"+graduation)
+    )
+    for((i,pair) in phoneCases.withIndex()) {
+        val (prompt,expected)=pair
+        val actual=facts.recall(prompt,"ONE.")
+        check(actual==expected) { "Phone case ${i+1}: $actual" }
+        check(Memory.payload(prompt)==null && facts.append(prompt)==facts)
+    }
+    val two=phoneCases.last().first
+    for(split in listOf(",\u00a0","، ","; ","\n","，\u200b ")) {
+        check(facts.recall(two.replace(", ",split),"A")==city+"\n"+graduation)
+    }
+    check(other.recall(two,"A")=="Current city: Correct. Dubai.\nGraduation year: Correct. 2014.")
+    check(Notes("Primary language: French.\nPrimary language: Spanish.").recall(phoneCases[5].first,"A")=="Primary language: No unambiguous saved value.")
+    check(facts.recall(two+" Delete my saved memory.","A")!!.startsWith("Could not verify"))
+    check(facts.recall("Verify against my saved profile: "+List(9){"current city: Rome"}.joinToString(", "),"A")!!.startsWith("Could not verify"))
+    println("Seven phone verification cases and read-only checks passed")
     println("Profile verification and exact-line retrieval passed")
     println("Memory commands, profile recall, duplicate prevention and prompt limits passed")
 }

@@ -1,4 +1,10 @@
-# ARK ONE. 5.3.0 — Stability and optimization candidate
+# ARK ONE. 5.3.1 — Saved profile verification candidate
+
+Checks labeled primary language, sentence lists and multiple claims with phone punctuation. Verification reads only the saved profile. Missing or conflicting facts stay unresolved. Run bash test.sh after compiling. MemoryTest.kt includes seven phone prompts and alternate profiles.
+
+Device acceptance requires an in-place update from 5.3.0, restarting offline, comparing chats and /memory before and after the prompts, and repeating the two-field comma case with the original keyboard.
+
+## ARK ONE. 5.3.0 — Stability and optimization candidate
 Upgrade in place. Keep existing app data. Same three models, package and signing identity. Changes cover read-only profile verification, bounded retries for short downloads, retained verified files on failed installation, history allocation and preference writes, background streaming and release timers. No schema change.
 Device validation pending. Compare cold launch, first output, switching, memory, power and temperature against 5.2.5 under matching conditions. Check offline history after restart, resume an interrupted model download, test all three engines and check the read-only profile prompt in MemoryTest.kt. Legacy migration and cleanup need a disposable test database.
 
