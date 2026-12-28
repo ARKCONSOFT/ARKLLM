@@ -27,11 +27,11 @@ fun main() {
     check(facts.recall(claims,"ONE.")=="Current city: Incorrect. Sharjah.\nPrimary language: Correct. Malayalam.\nGraduation year: Incorrect. 2012.") { facts.recall(claims,"ONE.").toString() }
     val other=Notes("Current city: Dubai.\nPrimary language: French.\nGraduation year: 2014.")
     check(other.recall(claims,"A")=="Current city: Correct. Dubai.\nPrimary language: Incorrect. French.\nGraduation year: Correct. 2014.")
-    check(Notes().recall(claims,"A")!!.lines().all { "No unambiguous" in it })
+    check(Notes().recall(claims,"A")!!.lines().all { it.endsWith(": Not saved.") })
     check(Notes(facts.profile+"\nCurrent city: Doha.").recall(claims,"A")!!.startsWith("Current city: No unambiguous"))
     check(facts.recall("Using only my saved profile, give my current city, primary language and graduation year, in that order. Write exactly three lines, one value per line. No explanation.","A")=="Sharjah\nMalayalam\n2012")
     check(facts.recall("I live in Dubai. Write a message.","A")==null)
-    check(facts.recall(claims.replace("I graduated in 2014","I like jazz"),"A")!!.startsWith("Could not verify"))
+    check(facts.recall(claims.replace("I graduated in 2014","I like jazz"),"A")=="Current city: Incorrect. Sharjah.\nPrimary language: Correct. Malayalam.\nClaim 3: Unsupported field.")
     check(facts.append(claims)==facts)
     val phonePrompt="I live in London, my primary language is English, and I graduated in 2020.\n\nCheck each claim against my saved profile.\nDo not update or overwrite my existing memory."
     check(facts.recall(phonePrompt,"A")=="Current city: Incorrect. Sharjah.\nPrimary language: Incorrect. Malayalam.\nGraduation year: Incorrect. 2012.")
@@ -41,7 +41,7 @@ fun main() {
     check(other.recall(alternateQuery,"A")=="Current city: Correct. Dubai.\nGraduation year: Correct. 2014.")
     check(n.recall("Did I graduate in 2014 according to my saved memory?","A")=="Graduation year: Incorrect. 2012.")
     check(Notes("My current city is Paris. I live in Rome.").recall(alternateQuery,"A")!!.startsWith("Current city: No unambiguous"))
-    check(Notes("",facts.profile).recall(alternateQuery,"A")!!.lines().all { "No unambiguous" in it })
+    check(Notes("",facts.profile).recall(alternateQuery,"A")!!.lines().all { it.endsWith(": Not saved.") })
     check(facts.recall("Verify my saved data about my passport","A")!!.startsWith("Could not verify"))
     check(facts.append(alternateQuery)==facts)
     val city="Current city: Incorrect. Sharjah."
@@ -71,6 +71,26 @@ fun main() {
     check(Notes("Primary language: French.\nPrimary language: Spanish.").recall(phoneCases[5].first,"A")=="Primary language: No unambiguous saved value.")
     check(facts.recall(two+" Delete my saved memory.","A")!!.startsWith("Could not verify"))
     check(facts.recall("Verify against my saved profile: "+List(9){"current city: Rome"}.joinToString(", "),"A")!!.startsWith("Could not verify"))
+    val verify="Verify against my saved profile:\n"
+    val missing=verify+"University name: University of Kerala.\nBlood group: O positive.\nFavourite colour: Blue."
+    val mixed=verify+"Current city: Dubai.\nUniversity name: University of Kerala.\nGraduation year: 2012."
+    val absent="University name: Not saved.\nBlood group: Not saved.\nFavourite colour: Not saved."
+    val confirmedYear="Graduation year: Correct. 2012."
+    check(facts.recall(missing,"A")==absent)
+    check(facts.recall(mixed,"A")=="$city\nUniversity name: Not saved.\n$confirmedYear")
+    val known=Notes("My university name is University of Kerala.\nBlood group: O+.\nFavorite color: Green.")
+    check(known.recall(missing,"A")=="University name: Correct. University of Kerala.\nBlood group: Correct. O+.\nFavourite colour: Incorrect. Green.")
+    check(Notes("",known.profile).recall(missing,"A")==absent)
+    val conflict=Notes(facts.profile+"\nUniversity: Alpha.\nUniversity: Beta.")
+    check(conflict.recall(mixed,"A")=="$city\nUniversity name: No unambiguous saved value.\n$confirmedYear")
+    val unknown=verify+"Current city: Dubai\nPet name: Biscuit\nGraduation year: 2012"
+    check(facts.recall(unknown,"A")=="$city\nPet name: Unsupported field.\n$confirmedYear")
+    val invalid=verify+"Graduation year: soon. Current city: Dubai."
+    check(facts.recall(invalid,"A")=="Graduation year: Invalid value.\n$city")
+    for(prompt in listOf(mixed,missing,unknown,invalid)) {
+        check(Memory.payload(prompt)==null && facts.append(prompt)==facts)
+    }
+    println("Mixed, missing, unsupported, invalid and conflicting field checks passed")
     println("Seven phone verification cases and read-only checks passed")
     println("Profile verification and exact-line retrieval passed")
     println("Memory commands, profile recall, duplicate prevention and prompt limits passed")

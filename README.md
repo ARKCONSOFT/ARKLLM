@@ -1,4 +1,10 @@
-# ARK ONE. 5.3.1 — Saved profile verification candidate
+# ARK ONE. 5.3.2 — Independent saved profile checks
+
+A verification request can include up to eight claims. Each recognised field reports its own result. Missing facts, conflicting records, invalid values and unsupported labels have separate responses. University name, blood group and favourite colour are supported. The checker reads the saved profile only.
+
+After updating from 5.3.1, compare /memory before and after the mixed and missing prompts in MemoryTest.kt. Reopen offline to check history and persistence.
+
+## ARK ONE. 5.3.1 — Saved profile verification candidate
 
 Checks labeled primary language, sentence lists and multiple claims with phone punctuation. Verification reads only the saved profile. Missing or conflicting facts stay unresolved. Run bash test.sh after compiling. MemoryTest.kt includes seven phone prompts and alternate profiles.
 
