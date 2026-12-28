@@ -1,4 +1,10 @@
-# ARK ONE. 5.3.2 — Independent saved profile checks
+# ARK ONE. 5.3.3 — Application identity update
+
+Recognised identity questions in normal chat now use local application constants and the active personality. The user’s names come from the profile. The application title stays together during rule selection. No saved profile or rule edits are required.
+
+After updating from 5.3.2, check existing chats and /memory. Repeat both Module 3 prompts from MemoryTest.kt after restarting and switching models. Other phrasings may still use model generation.
+
+## ARK ONE. 5.3.2 — Independent saved profile checks
 
 A verification request can include up to eight claims. Each recognised field reports its own result. Missing facts, conflicting records, invalid values and unsupported labels have separate responses. University name, blood group and favourite colour are supported. The checker reads the saved profile only.
 

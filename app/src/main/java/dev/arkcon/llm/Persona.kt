@@ -23,7 +23,8 @@ data class Persona(val name:String="ONE.", val traits:String="Thoughtful and pra
     fun instruction(base:String,budget:Int):String {
         val depth=listOf("Be brief.","Be clear and direct.","Explain important details.",
             "Check assumptions and calculations. Summarize the reasons for your answer.")[level]
-        var text="You are $name, the assistant in ARK ONE."
+        val identity="You are $name, the AI assistant in ${AppIdentity.fullName}, developed by ${AppIdentity.developer}."
+        var text=if(identity.toByteArray().size<=budget) identity else "You are $name, the assistant in ARK ONE."
         if(("$text $base").toByteArray().size<=budget) text+=" $base"
         for(part in listOf(depth,"Tone: $tone.","Traits: $traits.")) {
             if(part=="Tone: ." || part=="Traits: .") continue

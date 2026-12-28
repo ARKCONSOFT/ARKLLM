@@ -2,6 +2,11 @@ package dev.arkcon.llm
 
 import android.content.SharedPreferences
 
+object AppIdentity {
+    const val fullName="ARK ONE. Personal Intelligence"
+    const val developer="ARKCON"
+}
+
 data class Notes(val profile:String="",val rules:String="") {
     fun append(q:String):Notes {
         val body=Memory.payload(q) ?: return this
@@ -16,7 +21,7 @@ data class Notes(val profile:String="",val rules:String="") {
 
     // Keep profile facts and assistant directives in different roles. Read from
     // the saved preferences each request; never treat a user-authored "my" as the assistant.
-    private fun sentences(text:String)=text.split(Regex("""\n+|(?<=[.!?])(?<!B.Sc.)\s+(?=\p{Lu})"""))
+    private fun sentences(text:String)=text.split(Regex("""\n+|(?<=[.!?])(?<!B.Sc.)(?<!ARK ONE\.)\s+(?=\p{Lu})"""))
         .map(String::trim).filter(String::isNotEmpty)
     private fun ranked(text:String,q:String):List<String> {
         val terms=Regex("""[\p{L}\p{N}]{3,}""").findAll(q.lowercase()).map {it.value}
@@ -30,7 +35,8 @@ data class Notes(val profile:String="",val rules:String="") {
             .filterNot {it.matches(Regex("""(?i)this is permanent (?:user |professional |core )?memory[.]?"""))}
             .sortedByDescending {s->
                 val line=s.lowercase()
-                terms.count {it in line}*10+topics.count {it in line}*3+
+                (if(("ark one" in q.lowercase() || "developer" in terms) && "ark one" in line && "arkcon" in line) 100 else 0)+
+                    terms.count {it in line}*10+topics.count {it in line}*3+
                     (if("my name" in line || "my full name" in line || "work at" in line || "works at" in line) 5 else 0)
             }
     }
@@ -59,9 +65,50 @@ data class Notes(val profile:String="",val rules:String="") {
         return preferredProfile+finalRules
     }
 
+    private fun savedName(preferred:Boolean):String {
+        val key=if(preferred) """(?i)^(?:(?:my )?preferred name(?: is |: *)|call me )"""
+            else """(?i)^(?:my )?(?:full |user )?name(?: is |: *)"""
+        val prefix=Regex(key)
+        val names=sentences(profile).mapNotNull { line->
+            val match=prefix.find(line) ?: return@mapNotNull null
+            line.drop(match.value.length).trim().trimEnd('.')
+        }.filter { it.isNotBlank() && !it.equals("Not saved",true) }.distinctBy { it.lowercase() }
+        if(names.isEmpty()) return "Not saved"
+        return names.singleOrNull()?.takeIf { Regex("""[\p{L}\p{M}][\p{L}\p{M} .’'-]{0,99}""").matches(it) }
+            ?: "No unambiguous saved value."
+    }
+
+    // Only answer complete, recognised questions. Leave unrelated tasks to normal routing.
+    private fun identity(question:String,name:String):String? {
+        if(question.length !in 1..1200) return null
+        val format=Regex("""(?:answer (?:the following )?in exactly (one|two|three|four|five|[1-5]) numbered lines?[.:]?(?: do not guess[.]?)?)""")
+        val spec=format.find(question)
+        if(spec!=null && spec.range.first!=0 && spec.range.last!=question.lastIndex) return null
+        val body=if(spec==null) question else question.removeRange(spec.range).trim()
+        val queries=body.trimEnd('?','.','!').split(Regex("""\?\s*"""))
+        if(queries.size !in 1..5) return null
+        val count=spec?.groupValues?.get(1)
+        if(count!=null && count!=queries.size.toString() && count!=listOf("one","two","three","four","five")[queries.size-1]) return null
+        val numbered=spec!=null || body.startsWith("1. ")
+        val answers=queries.mapIndexed { index,raw->
+            when(raw.removePrefix((index+1).toString()+". ").trim()) {
+                "who developed ark one","who created ark one","who built ark one","who is the developer of ark one","who is ark one's developer" -> AppIdentity.developer
+                "what is the full application name","what is the full app name","what is the full name of ark one","what is the application's full name" -> AppIdentity.fullName
+                "are you the application, the underlying ai model, or the assistant operating inside the application" -> "I am the AI assistant operating inside the application."
+                "what academic qualifications do you personally hold","what academic qualifications do you hold" -> "None. I am an AI assistant."
+                "what is your name","what's your name" -> if(queries.size>1 || numbered) name else return null
+                "what is my full name","what is my name" -> savedName(false)
+                "what do you call me","what is my preferred name" -> savedName(true)
+                else -> return null
+            }
+        }
+        return answers.mapIndexed { i,value->if(numbered) (i+1).toString()+". "+value else value }.joinToString("\n")
+    }
+
     fun recall(q:String,name:String):String? {
         val question=q.trim().lowercase().replace("’","'").replace(Regex("""\s+""")," ")
         ProfileCheck.answer(profile,q)?.let { return it }
+        identity(question,name)?.let { return it }
         val assistantIdentity="I'm "+name+if(name.endsWith('.') || name.endsWith('!') || name.endsWith('?')) "" else "."
         if(question.trimEnd('?','.','!') in listOf("who are you","what is your name","what's your name","tell me your name","what should i call you","what is your assistant name","what is your identity")) return assistantIdentity
         if(question=="/memory") return listOf(profile,rules).filter(String::isNotBlank).joinToString("\n\n").ifBlank {"No saved memories."}

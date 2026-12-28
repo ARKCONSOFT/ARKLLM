@@ -90,6 +90,29 @@ fun main() {
     for(prompt in listOf(mixed,missing,unknown,invalid)) {
         check(Memory.payload(prompt)==null && facts.append(prompt)==facts)
     }
+    val identityFive="Answer the following in exactly five numbered lines.\n\n1. What is your name?\n2. What is my full name?\n3. What do you call me?\n4. Who developed ARK ONE?\n5. What academic qualifications do you personally hold?"
+    val identityThree="Who developed ARK ONE?\nWhat is the full application name?\nAre you the application, the underlying AI model, or the assistant operating inside the application?\n\nAnswer in exactly three numbered lines. Do not guess."
+    val expectedIdentity="1. ARKCON\n2. ARK ONE. Personal Intelligence\n3. I am the AI assistant operating inside the application."
+    val identityNotes=Notes("My name is Sam Lee. My preferred name is Sky.\nEducation: Electronics.","Developer: Imaginary Labs.")
+    check(identityNotes.recall(identityFive,"ONE.")=="1. ONE.\n2. Sam Lee\n3. Sky\n4. ARKCON\n5. None. I am an AI assistant.")
+    check(identityNotes.recall(identityFive,"Nova")!!.lines().first()=="1. Nova")
+    check(Notes().recall(identityFive,"Nova")!!.lines().slice(1..2)==listOf("2. Not saved","3. Not saved"))
+    check(Notes("Name: Alex.\nName: Kai.").recall(identityFive,"Nova")!!.lines()[1]=="2. No unambiguous saved value.")
+    check(Notes().recall(identityThree,"Nova")==expectedIdentity)
+    check(identityNotes.recall("Who developed ARK ONE?","Nova")=="ARKCON")
+    check(identityNotes.recall("What is the full application name?","Nova")=="ARK ONE. Personal Intelligence")
+    check(identityNotes.recall("Who developed another app?","Nova")==null)
+    check(identityNotes.recall(identityThree.replace("three","five"),"Nova")==null)
+    check(identityNotes.append(identityFive)==identityNotes && identityNotes.append(identityThree)==identityNotes)
+    val appRule="You are an AI assistant operating inside ARK ONE. Personal Intelligence, an application developed by ARKCON."
+    val crowded=Notes("",appRule+"\n"+"Answer questions about the developer carefully.\n".repeat(100))
+    check(appRule in crowded.rulesContext("Who developed ARK ONE?",140))
+    for(person in listOf(Persona("Nova"),Persona("ONE."))) {
+        val header=person.instruction("Answer directly.",140)
+        check(person.name in header && "ARK ONE. Personal Intelligence" in header && "ARKCON" in header)
+        check(header.toByteArray().size<=140)
+    }
+    println("Module 3 identity, persona switching, profile isolation and rule selection passed")
     println("Mixed, missing, unsupported, invalid and conflicting field checks passed")
     println("Seven phone verification cases and read-only checks passed")
     println("Profile verification and exact-line retrieval passed")
