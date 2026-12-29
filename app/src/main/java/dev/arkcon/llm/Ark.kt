@@ -296,7 +296,7 @@ class Ark:Application() {
                     val base=if(spokenLanguage==null) (if(ReplyGuard.english(q)) "Reply in English unless another language is requested. Answer directly." else SYSTEM) else "Answer in $spokenLanguage in 1-3 short spoken sentences. Use plain text."
                     val notes=if(isolated) Notes() else Memory.read(prefs)
                     val typed=spokenLanguage==null && !isolated
-                    val lessons=if(typed) Learning.read(this@Ark) else emptyList()
+                    val lessons=if(!isolated) Learning.read(this@Ark) else emptyList()
                     val channel=if(typed) Drafting.scope(q) else "General"
                     val saved=if(typed && !resume) Drafting.exact(q,lessons) ?:
                         Drafting.template(q)?.takeUnless { lessons.any {it.scope==channel && it.rule.isNotBlank()} } else null
