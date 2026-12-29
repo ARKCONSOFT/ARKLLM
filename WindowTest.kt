@@ -57,6 +57,12 @@ fun main() {
     check(appendReply(cut,"സാങ്കേതികവിദ്യ.")==cut+" സാങ്കേതികവിദ്യ.")
     check(appendReply(cut,"അവർ ഉപയോഗിക്കുന്ന ഏറ്റവും പുതിയ സാങ്കേതികവിദ്യ.")==cut+" സാങ്കേതികവിദ്യ.")
     check(appendReply(cut,"")==cut)
+    val unfinished="**Personality and Characteristics:** I am ONE.\n"+"I will operate independently within these defined"
+    check(appendReply(unfinished,"**Personality:** I am a highly analytical intelligence.")==unfinished)
+    check(appendReply(unfinished,"boundaries.")==unfinished+" boundaries.")
+    check(appendReply(unfinished,unfinished+" boundaries.")==unfinished+" boundaries.")
+    check(probablyCut("Please review the remaining items in this order",128,128))
+    check(!probablyCut("Everything is complete.”",128,128))
     val prompt=continuation(cut,cut)
     check(prompt.toByteArray().size<=1320 && '�' !in prompt && "ഏറ്റവും പുതിയ" in prompt)
     check(speechTag(cut,"en-US")=="ml-IN")

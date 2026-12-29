@@ -54,6 +54,14 @@ object ProfileCheck {
         val unique=values.distinctBy { canonical(field,it) }.singleOrNull() ?: return Evidence.Ambiguous
         return Evidence.Known(unique)
     }
+    fun lookup(profile:String,label:String):String {
+        val field=Field.entries.first {it.label==label}
+        return when(val fact=read(profile,field)) {
+            Evidence.Missing -> "Not saved"
+            Evidence.Ambiguous -> "No unambiguous saved value."
+            is Evidence.Known -> fact.value
+        }
+    }
     private val listing=Regex("""^using only my saved profile, give my (.+?), in that order[.] write exactly (three|four) lines, one value per line[.] no explanation[.]?$""")
     private val source=Regex("""\b(?:saved|stored|previously saved) (?:profile|memory|memories|data|facts)\b""")
     private val action=Regex("""\b(?:verify|check|compare|confirm|validate|fact-check)\b""")

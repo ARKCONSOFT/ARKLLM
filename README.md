@@ -1,3 +1,9 @@
+# ARK ONE. 5.3.5 — Continuation and identity fixes
+
+Automatic reply length allows one extra completion for likely truncated general text replies, with a bounded retry. Fixed length settings stay capped per request. Continue buffers the proposed ending before storing it, checks for repeated openings and headings, and preserves the original if a restart is detected twice. These checks are heuristic. Model identity uses the current selection. Recognised profile and identity questions can be resolved locally without changing saved lessons.
+
+Upgrade over 5.3.4 with the same signing identity. Check existing chats, installed models and /memory before and after restart. On a test phone repeat the long personality question, try Continue after a mid-sentence cutoff and check for duplication after reopening. Compare automatic and fixed lengths. Repeat model identity after switching engines, then check primary and work languages separately. Native generation and Android lifecycle behaviour need device testing.
+
 # ARK ONE. 5.3.3 — Application identity update
 
 Recognised identity questions in normal chat now use local application constants and the active personality. The user’s names come from the profile. The application title stays together during rule selection. No saved profile or rule edits are required.

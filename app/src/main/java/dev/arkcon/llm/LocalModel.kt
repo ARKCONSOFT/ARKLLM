@@ -11,6 +11,7 @@ enum class LocalModel(val key:String,val title:String,val storage:String,val byt
         "8334b850b7bd46238c16b0c550df2138f0889bf433809008cc17a8b05761863e",
         "https://huggingface.co/ggml-org/SmolLM3-3B-GGUF/resolve/4965cb60b150737b68a0408c36aeefb65078f894/SmolLM3-Q4_K_M.gguf",true);
     // Native prompt mode; model metadata remains authoritative for LFM.
+    val developer get()=when(this) {GEMMA->"Google DeepMind";LFM->"Liquid AI";SMOL->"Hugging Face"}
     val templateMode get()=when(this) {GEMMA->0;LFM->1;SMOL->2}
     val filename get()="$key."+if(gguf) "gguf" else "litertlm"
     fun spaceNeeded(partial:Long)=bytes-partial.coerceIn(0L,bytes)+800_000_000L

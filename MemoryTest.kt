@@ -1,5 +1,16 @@
 package dev.arkcon.llm
 fun main() {
+    val profile535=Notes("Full name: Sam Lee\nPreferred name: Sam\nEducation: B.Sc. Electronics\nGraduation year: 2012\nCurrent city: Sharjah\nHometown: Kannur\nPrimary language: Malayalam\nWork language: English")
+    val batch535="Using only your previously saved memory, answer these questions independently.\n1. What is my full name?\n2. What is my educational qualification?\n3. When did I graduate?\n4. Where do I currently live?\n5. Where is my hometown?\n6. What is my primary language?\n7. What is my professional communication language?\n8. Who developed ARK ONE?\n9. What is your underlying AI model?\n10. Who developed your underlying AI model?\nDo not guess or invent information."
+    for(m in LocalModel.entries) {
+        val out=checkNotNull(profile535.localQuestions(batch535,"ONE.",m))
+        check(out.lines().map {it.substringAfter(". ")}==listOf("Sam Lee","Education: B.Sc. Electronics","2012","Sharjah","Kannur","Malayalam","English","ARKCON",m.title,m.developer)) {out}
+        check(Notes().localQuestions("Which AI model is currently powering you, and which organization developed that model?","ONE.",m)==m.title+" by "+m.developer)
+    }
+    check(Notes("Current city: Z\nCurrent city: Y").localQuestions("What is my current city?","X",LocalModel.GEMMA)=="No unambiguous saved value.")
+    check(Notes().localQuestions("What is my primary language?","X",LocalModel.GEMMA)=="Not saved")
+    check(profile535.localQuestions("What is my full name? Write a letter","X",LocalModel.GEMMA)==null)
+
     val intro="This is a permanent memory to keep and follow in all future conversations.\n\n"
     val work=intro+"Sam works at Example Trading. His professional responsibilities include sales and quotations. VAT is 5%."
     val personal=intro+"My full name is Sam Lee. My preferred name is Sam.\nNative place: London.\nEducation: B.Sc. Electronics, completed in 2012."

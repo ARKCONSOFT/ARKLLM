@@ -105,6 +105,52 @@ data class Notes(val profile:String="",val rules:String="") {
         return answers.mapIndexed { i,value->if(numbered) (i+1).toString()+". "+value else value }.joinToString("\n")
     }
 
+    // Answer only complete, recognized requests. Keep model metadata out of shared lessons.
+    fun localQuestions(input:String,name:String,model:LocalModel):String? {
+        val q=input.lowercase().replace("’","'").replace(Regex("""\s+""")," ").trim()
+        val items=Regex("""(?:^| )(\d{1,2})[.)] +""").findAll(q).toList()
+        val numbered=items.isNotEmpty()
+        if(items.size>10) return null
+        if(numbered) {
+            val intro=q.take(items.first().range.first).trim()
+            if(intro.isNotEmpty() && !Regex("""(?:using only (?:my |your )?(?:previously )?saved (?:memory|profile), )?answer (?:these|the following) questions(?: independently)?[.:]?""").matches(intro)) return null
+            if(items.withIndex().any { (i,m)->m.groupValues[1]!=(i+1).toString() }) return null
+        }
+        val parts=if(!numbered) listOf(q) else items.mapIndexed {i,m->
+            q.substring(m.range.last+1,items.getOrNull(i+1)?.range?.first ?: q.length)
+        }
+        val values=parts.mapIndexed {i,part->
+            val extra=part.substringAfter('?',"").trim()
+            if(extra.isNotEmpty() && (i!=parts.lastIndex || !extra.startsWith("do not guess"))) return null
+            val key=part.substringBefore('?').trim().trimEnd('.','!')
+            val answer=when(key) {
+                "which ai model is currently powering you, and which organization developed that model",
+                "which model are you using and who developed it" -> model.title+" by "+model.developer
+                "what is your underlying ai model","which model are you using","what model are you","which ai model is currently powering you" -> model.title
+                "who developed your underlying ai model","who developed your model" -> model.developer
+                "what is the name of the application you operate inside" -> AppIdentity.fullName
+                "who developed the application","who developed ark one" -> AppIdentity.developer
+                "what is the difference between you and ark one" -> "I am the assistant inside ARK ONE, the application."
+                "what is your name" -> if(numbered) name else return null
+                "what is my full name" -> savedName(false)
+                "what is my preferred name" -> savedName(true)
+                "what is my primary language" -> ProfileCheck.lookup(profile,"Primary language")
+                "what is my professional communication language","what is my work language" -> ProfileCheck.lookup(profile,"Work language")
+                "when did i graduate","what is my graduation year" -> ProfileCheck.lookup(profile,"Graduation year")
+                "where do i currently live","what is my current city" -> ProfileCheck.lookup(profile,"Current city")
+                "where is my hometown","what is my hometown" -> ProfileCheck.lookup(profile,"Hometown")
+                "what is my educational qualification" -> {
+                    val values=sentences(profile).filter {Regex("""(?i)^(my )?(education|educational qualification|qualification|degree)(:| is )""").containsMatchIn(it)}.distinct()
+                    if(values.size>1) "No unambiguous saved value." else values.firstOrNull() ?: "Not saved"
+                }
+                else -> return null
+            }
+            val value=if(answer=="Not saved" && "not available in saved memory" in q) "Not available in saved memory." else answer
+            if(numbered) (i+1).toString()+". "+value else value
+        }
+        return values.joinToString("\n")
+    }
+
     fun recall(q:String,name:String):String? {
         val question=q.trim().lowercase().replace("’","'").replace(Regex("""\s+""")," ")
         ProfileCheck.answer(profile,q)?.let { return it }

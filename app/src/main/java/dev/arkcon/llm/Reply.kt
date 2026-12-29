@@ -3,7 +3,7 @@ package dev.arkcon.llm
 fun replyLimit(context:Int,input:Int,voice:Boolean):Int =
     minOf(if(voice) 512 else context/2,context-input-96).also {require(it>0)}
 
-fun continuation(question:String,previous:String):String {
+fun continuation(question:String,previous:String,retry:Boolean=false):String {
     fun clip(value:String,bytes:Int,tail:Boolean):String {
         val arr=value.toByteArray()
         if(arr.size<=bytes) return value
@@ -11,14 +11,27 @@ fun continuation(question:String,previous:String):String {
         while(i in arr.indices && (arr[i].toInt() and 192)==128) i+=if(tail) 1 else -1
         return if(tail) String(arr,i,arr.size-i,Charsets.UTF_8) else String(arr,0,i,Charsets.UTF_8)
     }
-    return "Original request: "+clip(question,280,false)+"\nEnd of your answer:\n"+clip(previous,820,true)+
-        "\nContinue exactly where you stopped in the same language. Finish the answer. Only new text, no repetition."
+    val task=if(retry) "Finish only the last sentence." else "Finish this reply briefly."
+    return "$task Keep the same voice and language. Output only missing words. Never restart or repeat headings.\n"+
+        "Topic: "+clip(question,160,false)+"\nReply so far:\n"+clip(previous,if(retry) 320 else 720,true)
 }
 
 fun probablyCut(text:String,events:Int,limit:Int):Boolean {
     val s=text.trimEnd()
-    if(s.length<300 || events<limit*0.85 || s.endsWith("**") || s.endsWith('`')) return false
-    return s.last() !in ".!?।。！？…)]}”\"|" && !s.last().isDigit()
+    if(s.length<24 || s.endsWith("**") || s.endsWith('`')) return false
+    // LiteRT emits fragments rather than an exact token count.
+    if(events<limit*0.85 && (events<limit*0.2 || s.toByteArray().size<limit*3)) return false
+    return s.last().isLetter() || s.last() in ",:;-" || s.last().category==CharCategory.NON_SPACING_MARK
+}
+
+private val heading=Regex("""(?m)^(?:#{1,6}\s+|\*\*)([^\n*:]{2,80})(?:[:*]|$)""")
+private fun restarted(start:String,tail:String):Boolean {
+    val first=tail.lineSequence().first().trim()
+    if(start.length>=32 && tail.startsWith(start.take(32),ignoreCase=true)) return true
+    if(start.last().isLetter() && (heading.containsMatchIn(first) ||
+        Regex("""^(?:1[.)]\s+|(?:I am|I'm|My name is)\s+)""",RegexOption.IGNORE_CASE).containsMatchIn(first))) return true
+    val titles=heading.findAll(start).map {it.groupValues[1].trim().lowercase()}.toSet()
+    return heading.findAll(tail).any {it.groupValues[1].trim().lowercase() in titles}
 }
 
 fun appendReply(previous:String,extra:String):String {
@@ -32,10 +45,10 @@ fun appendReply(previous:String,extra:String):String {
             break
         }
     }
-    if(tail.isBlank()) return previous
+    if(tail.isBlank() || restarted(start,tail)) return previous
     val separator=when {
         tail.first() in ".,!?;:)]" -> ""
-        extra.startsWith("\n") || start.last() in ".!?।" -> "\n\n"
+        start.last() in ".!?।" -> "\n\n"
         else -> " "
     }
     return start+separator+tail

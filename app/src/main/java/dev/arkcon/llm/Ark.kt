@@ -280,8 +280,15 @@ class Ark:Application() {
             var problem:Throwable?=null
             try {
                 withContext(Dispatchers.Default) {
-                    val persona=activePersona
+                    val persona=activePersona.copy(name=displayPersona)
                     val prefs=getSharedPreferences("work",MODE_PRIVATE)
+                    if(!isolated && Memory.payload(q)==null) {
+                        val direct=Memory.read(prefs).localQuestions(q,persona.name,selected)
+                        if(direct!=null) {
+                            if(!resume) answer=direct
+                            return@withContext
+                        }
+                    }
                     if(!isolated && !resume) {
                         val local=if(spokenLanguage==null) Memory.handle(prefs,q,persona.name)
                             else Memory.read(prefs).recall(q,persona.name)
@@ -309,14 +316,17 @@ class Ark:Application() {
                     for(pass in 0..2) {
                         if(stopped) break
                         val extending=answer.isNotEmpty()
-                        val prompt=if(extending) continuation(q,answer) else q
+                        val prompt=if(extending) continuation(q,answer,retry) else q
                         val style=if(spokenLanguage==null) " Finish your last sentence." else ""
                         val budget=contextSize-608-prompt.toByteArray().size
                         val general=channel=="General"
-                        val system=Drafting.systemPrompt(q,persona,notes,lessons,base,style,budget,typed,isolated,retry)
+                        val modelInfo=if(general && !isolated && !extending && budget>460)
+                            "App by ARKCON. Model: "+selected.title+" by "+selected.developer+".\n" else ""
+                        val system=modelInfo+Drafting.systemPrompt(q,persona,notes,lessons,base,style,
+                            budget-modelInfo.toByteArray().size,typed,isolated,retry)
                         val limit=outputLimit(replyLimit(contextSize,(system+prompt).toByteArray().size,spokenLanguage!=null))
                             .let { if(persona.level==0 && channel=="General" && !isolated) minOf(it,384) else it }
-                        val prior=window(if(isolated || extending || retry) emptyList() else old.filterNot { Memory.payload(it.question)!=null || it.question.equals("/memory",true) || Sales.sensitive(it.question) || ReplyGuard.invalid(it.question,it.answer) },prompt,system,contextSize,limit)
+                        val prior=window(if(isolated || retry) emptyList() else old.filterNot { Memory.payload(it.question)!=null || it.question.equals("/memory",true) || Sales.sensitive(it.question) || ReplyGuard.invalid(it.question,it.answer) },prompt,system,contextSize,limit)
 
                         val before=answer
                         val part=StringBuilder()
@@ -325,7 +335,7 @@ class Ark:Application() {
                         var nextPaint=0L
                         if(extending) status.value=State("Generating","Continuing reply…")
                         try {
-                            outputTokens+=stream(system,prior,prompt,limit,if(channel=="General" && !retry) .45 else .25,retry) {piece->
+                            outputTokens+=stream(system,prior,prompt,limit,if(extending) .15 else if(channel=="General" && !retry) .45 else .25,retry) {piece->
                                 if(stopped) false else {
                                     events++
                                     if(firstMillis==0L) firstMillis=now()-generationStart
@@ -333,19 +343,26 @@ class Ark:Application() {
                                     // Guard repetitions without repeatedly scanning every streamed fragment.
                                     if(events%8==0) rejected=ReplyGuard.looping(part.toString())
                                     val moment=now()
-                                    if(events==1 || moment>=nextPaint) {
-                                        turns.value=old+Turn(q,if(extending) before+" "+part else part.toString(),displayPersona)
+                                    if(!extending && (events==1 || moment>=nextPaint)) {
+                                        turns.value=old+Turn(q,part.toString(),displayPersona)
                                         nextPaint=moment+if(visible) 65L else 350L
                                     }
                                     !rejected
                                 }
                             }
                         } catch(t:Exception) {
+                            if(extending && !resume && !stopped) break
                             if(!rejected || stopped) throw t
                         }
                         if(stopped) break
                         val raw=part.toString()
                         val cleaned=if(!general && !extending) Drafting.finalizeDraft(raw,channel) else raw
+                        val merged=cleaned?.let {appendReply(before,it)}
+                        if(extending && (merged==before || merged==null || rejected || ReplyGuard.invalid(q,raw,spokenLanguage))) {
+                            if(!retry && pass<2) { retry=true;continue }
+                            if(resume) throw IllegalStateException("Could not continue without repeating. Original reply kept.")
+                            break
+                        }
                         if(rejected || ReplyGuard.looping(raw) || ReplyGuard.invalid(q,raw,spokenLanguage) || cleaned==null) {
                             turns.value=old+Turn(q,before,displayPersona)
                             if(retry) {
@@ -355,8 +372,8 @@ class Ark:Application() {
                             retry=true
                             continue
                         }
-                        answer=appendReply(before,cleaned)
-                        if(!general || performance!=PerformanceMode.ADVANCED || retry || extending || stopped || spokenLanguage!=null || !probablyCut(answer,events,limit)) break
+                        answer=checkNotNull(merged)
+                        if(!general || isolated || retry || extending || performancePrefs.getInt("limitChoice",0)!=0 || stopped || spokenLanguage!=null || !probablyCut(answer,events,limit)) break
                     }
                 }
             } catch(t:Throwable) { if(!stopped) problem=t }

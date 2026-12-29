@@ -1,4 +1,4 @@
-name: ARK ONE 5.3.4 build
+name: ARK ONE 5.3.5 build
 on:
   push:
   workflow_dispatch:
@@ -112,13 +112,13 @@ jobs:
           if-no-files-found: error
       - name: Check package and version
         run: |
-          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging build/ARK-ONE-5.3.4-unsigned.apk | head -1
-          unzip -l build/ARK-ONE-5.3.4-unsigned.apk | grep ark_logo.png
-          unzip -l build/ARK-ONE-5.3.4-unsigned.apk | grep libarkgguf.so
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging build/ARK-ONE-5.3.5-unsigned.apk | head -1
+          unzip -l build/ARK-ONE-5.3.5-unsigned.apk | grep ark_logo.png
+          unzip -l build/ARK-ONE-5.3.5-unsigned.apk | grep libarkgguf.so
       - uses: actions/upload-artifact@v4
         with:
-          name: ARK-ONE-5.3.4-unsigned
-          path: build/ARK-ONE-5.3.4-unsigned.apk
+          name: ARK-ONE-5.3.5-unsigned
+          path: build/ARK-ONE-5.3.5-unsigned.apk
       - name: Check signing configuration
         id: config
         if: github.ref == 'refs/heads/main'
@@ -143,18 +143,18 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "$STORE" | tr -d '[:space:]' | base64 -d > "$key"
           sdk="$ANDROID_HOME/build-tools/36.0.0"
-          apk=build/ARK-ONE-5.3.4-signed.apk
-          "$sdk/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:PASS --key-pass env:KEY_PASS --out "$apk" build/ARK-ONE-5.3.4-unsigned.apk
+          apk=build/ARK-ONE-5.3.5-signed.apk
+          "$sdk/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:PASS --key-pass env:KEY_PASS --out "$apk" build/ARK-ONE-5.3.5-unsigned.apk
           "$sdk/zipalign" -c -P 16 4 "$apk"
           "$sdk/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/certificate.txt"
           grep -F "Signer #1 certificate SHA-256 digest: fffed48b5404e0fa543a7abf0f2735fdc2cbad031e1e671b797efdcf9528ec52" "$RUNNER_TEMP/certificate.txt"
           "$sdk/aapt2" dump badging "$apk" > "$RUNNER_TEMP/package.txt"
-          grep -F "package: name='dev.arkcon.llm' versionCode='534' versionName='5.3.4'" "$RUNNER_TEMP/package.txt"
+          grep -F "package: name='dev.arkcon.llm' versionCode='535' versionName='5.3.5'" "$RUNNER_TEMP/package.txt"
       - uses: actions/upload-artifact@v4
         if: steps.config.outputs.ready == 'true'
         with:
-          name: ARK-ONE-5.3.4-signed
-          path: build/ARK-ONE-5.3.4-signed.apk
+          name: ARK-ONE-5.3.5-signed
+          path: build/ARK-ONE-5.3.5-signed.apk
           if-no-files-found: error
 
       - name: Report build status
