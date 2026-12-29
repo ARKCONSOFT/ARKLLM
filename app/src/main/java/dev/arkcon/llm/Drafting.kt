@@ -64,7 +64,18 @@ object Drafting {
             minOf(budget,maxOf(140,budget/3)) else budget
         val personalized=persona.instruction(base,personaBudget)
         val retryStyle=if(retry && !general) "$style Remove invented placeholders; omit an unspecified name." else style
-        val header=if(!typed) personalized else instructions(q,lessons,"",personalized,retryStyle,budget)
+        val header=if(!typed) {
+            var spoken=personalized
+            if(!isolated) {
+                val channel=scope(q)
+                lessons.asReversed().filter {it.scope==channel && it.rule.isNotBlank()}
+                    .map {it.rule}.distinct().take(3).forEach {rule->
+                        val next=spoken+"\nPreference: "+rule
+                        if(next.toByteArray().size<=budget) spoken=next
+                    }
+            }
+            spoken
+        } else instructions(q,lessons,"",personalized,retryStyle,budget)
         val room=(budget-header.toByteArray().size).coerceAtLeast(0)
         val memory=if(isolated) "" else if(general) notes.context(q,room)
             else notes.rulesContext(q+" "+scope(q)+" draft customer recipient name placeholders EC MODE",room)
