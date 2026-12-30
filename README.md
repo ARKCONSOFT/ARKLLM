@@ -1,3 +1,7 @@
+# ARK ONE. 5.3.7 — ARKCON launcher icon
+
+ARKCON and ARK ONE now share the red and white A with the red square. The original PNG is in app/src/main/res/drawable-nodpi/ark_logo.png. The adaptive launcher uses a vector foreground on black. No chat, inference or storage changes in this release.
+
 # ARK ONE. 5.3.6 — Long replies and continuation
 
 Automatic general text replies can now use up to four generation passes, including retries. Continue keeps the request for inputs up to 1320 UTF-8 bytes and streams provisional text. Rejected restarts or long matching passages can be rolled back. The app reports generation passes and the app's own result in Model Diagnostics. LiteRT fragment counts are not token counts or an engine stop reason.

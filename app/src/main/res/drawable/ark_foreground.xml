@@ -1,2 +1,11 @@
-<inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/ark_logo" android:inset="15%"/>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="900" android:viewportHeight="900">
+    <!-- ARKCON mark centered within the adaptive icon's 66dp safe circle. -->
+    <group android:translateX="-408" android:translateY="-24.5">
+        <path android:fillColor="#F90725" android:pathData="M802,355 L871,355 L690,594 L621,594 Z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M888,355 L957,355 L776,594 L707,594 Z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M880,493 L961,493 L1044,594 L961,594 Z"/>
+        <path android:fillColor="#F90725" android:pathData="M1050,550 L1095,550 L1095,594 L1050,594 Z"/>
+    </group>
+</vector>
