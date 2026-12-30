@@ -15,7 +15,29 @@ object ProfileCheck {
     }
     private val check=Regex("""^(.{1,900})[.?] (?:check|verify|compare) (?:each|these|my|the|all) claims? against (?:my |the )?saved (?:profile|memory|memories)[.]?(?: (?:give one line per claim in the same order[.]|confirm what is correct and correct any mistakes[.]))*$""")
     private val separator=Regex(""" *[,;.?!] *(?:and )?| and (?=i |my |graduation year|current city|primary language|hometown|preferred name|work language|[a-z][a-z -]{0,39} *:)""")
+    private val labeled=Regex("""^(?:my )?([a-z][a-z -]{0,39}?)(?: *:| is )""")
     private val plain=Regex("""[\p{L}][\p{L} '-]{0,64}""")
+    private fun claimLike(part:String)=Field.entries.any { Regex("^(?:"+it.claim+")").containsMatchIn(part) } ||
+        labeled.containsMatchIn(part) || part.startsWith("i ") || part.startsWith("did i ") ||
+        part.startsWith("do i ") || part.startsWith("is my ")
+    private fun locationClaim(claim:String)=
+        Regex("^(?:"+Field.CITY.claim+")").containsMatchIn(claim) ||
+            Regex("^(?:"+Field.HOME.claim+")").containsMatchIn(claim)
+    // Keep commas that belong to a city or hometown value inside one claim.
+    // Other trailing fragments stay separate so extra instructions still fail closed.
+    private fun splitClaims(body:String):List<String> {
+        val merged=mutableListOf<String>()
+        for(part in body.split(separator).map { it.trim() }.filter { it.isNotEmpty() }) {
+            if(merged.isNotEmpty() && !claimLike(part) && locationClaim(merged.last()))
+                merged[merged.lastIndex]=merged.last()+", "+part
+            else merged+=part
+        }
+        return merged
+    }
+    private fun suppliedValue(field:Field,claim:String):String {
+        val raw=claim.replaceFirst(Regex("^(?:"+field.claim+")"),"").trim()
+        return if(field==Field.CITY || field==Field.HOME) raw.substringBefore(',').trim() else raw
+    }
     private val year=Regex("""[0-9]{4}""")
     private val blood=Regex("""(?:ab|a|b|o)(?: ?(?:positive|negative|[+-]))?""")
     private fun canonical(field:Field,value:String):String? {
@@ -98,20 +120,20 @@ object ProfileCheck {
         }
         val body=check.matchEntire(q)?.groupValues?.get(1)
             ?: q.replace(lead,"").replace(tail,"").trimEnd('.','?','!',' ')
-        val claims=body.split(separator).map { it.trim() }
+        val claims=splitClaims(body)
         if(claims.size !in 1..8) return null
         val lines=mutableListOf<String>()
         for(claim in claims) {
             val field=Field.entries.firstOrNull { Regex("^(?:"+it.claim+")").containsMatchIn(claim) }
             if(field==null) {
                 // Never evaluate unknown keys or echo their supplied values.
-                val label=Regex("""^(?:my )?([a-z][a-z -]{0,39}?)(?: *:| is )""").find(claim)
+                val label=labeled.find(claim)
                 if(label!=null) lines+=label.groupValues[1].replaceFirstChar { it.uppercase() }+": Unsupported field."
                 else if(claim.startsWith("i ")) lines+="Claim "+(lines.size+1)+": Unsupported field."
                 else return null // Unstructured instructions are outside the verification grammar.
                 continue
             }
-            val supplied=claim.replaceFirst(Regex("^(?:"+field.claim+")"),"").trim()
+            val supplied=suppliedValue(field,claim)
             val proposed=canonical(field,supplied)
             if(proposed==null) {
                 lines+=field.label+": Invalid value."

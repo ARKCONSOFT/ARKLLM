@@ -113,10 +113,15 @@ data class Notes(val profile:String="",val rules:String="") {
         // repeating an equivalent degree stored separately as a structured field.
         fun normalized(s:String)=s.lowercase().replace("bachelor of science","bsc")
             .replace(Regex("""[^\p{L}\p{N}]+""")," ").replace("b sc ","bsc ").trim()
+        fun core(s:String)=normalized(if(':' in s) s.substringAfter(':') else s)
+            .replace(Regex("""\b(?:19|20)\d{2}\b""")," ").replace(" in "," ")
+            .replace(Regex("""\s+""")," ").trim()
         val values=fields.filterNot {field->
             field.startsWith("Academic degree:",true) && fields.any {
-                !it.startsWith("Academic degree:",true) &&
-                    (" "+normalized(it)+" ").contains(" "+normalized(field.substringAfter(':'))+" ")
+                val other=core(it)
+                val degree=core(field)
+                !it.startsWith("Academic degree:",true) && degree.isNotEmpty() &&
+                    (" $other ").contains(" $degree ")
             }
         }
         if(values.size>1 && values.none {it.contains(" includes ",true)}) return "No unambiguous saved value."
