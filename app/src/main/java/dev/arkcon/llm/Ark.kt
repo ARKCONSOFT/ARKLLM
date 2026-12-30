@@ -31,11 +31,13 @@ class Ark:Application() {
     @Volatile private var generationMillis=0L
     @Volatile private var generatedChars=0
     @Volatile private var outputTokens=0
+    @Volatile private var passes=0
+    @Volatile private var outcome="Idle"
     private fun now()=android.os.SystemClock.elapsedRealtime()
     fun diagnostics():String {
         val info=ActivityManager.MemoryInfo()
         getSystemService(ActivityManager::class.java)!!.getMemoryInfo(info)
-        return "Model: ${selected.title}\nRuntime: ${if(selected.gguf) "llama.cpp" else "LiteRT-LM"}\nBackend: ${backend.ifBlank {"Not loaded"}}\nContext: $capacity\nMode: ${performance.title}\nLoad time: ${if(loadMillis>0) "${loadMillis} ms" else "Not measured"}\nFirst output: ${if(firstMillis>0) "${firstMillis} ms" else "Not measured"}\nGeneration: ${if(generationMillis>0) "${generationMillis} ms" else "Not measured"}\n${if(outputTokens>0 && generationMillis>0) "Output rate: %.1f tokens/sec".format(outputTokens*1000.0/generationMillis) else "Output characters: $generatedChars"}\nAvailable RAM: %.2f GB".format(info.availMem/1e9)
+        return "Model: ${selected.title}\nRuntime: ${if(selected.gguf) "llama.cpp" else "LiteRT-LM"}\nBackend: ${backend.ifBlank {"Not loaded"}}\nContext: $capacity\nMode: ${performance.title}\nLoad time: ${if(loadMillis>0) "${loadMillis} ms" else "Not measured"}\nFirst output: ${if(firstMillis>0) "${firstMillis} ms" else "Not measured"}\nGeneration: ${if(generationMillis>0) "${generationMillis} ms" else "Not measured"}\n${if(outputTokens>0 && generationMillis>0) "Output rate: %.1f tokens/sec".format(outputTokens*1000.0/generationMillis) else "Output characters: $generatedChars"}\nGeneration passes: $passes\nApp result: $outcome\nAvailable RAM: %.2f GB".format(info.availMem/1e9)
     }
     fun setPerformance(next:PerformanceMode) {
         if(next==performance || !LocalModel.selectable(status.value.phase)) return
@@ -125,7 +127,7 @@ class Ark:Application() {
         val native=gguf
         engine=null;gguf=null
         verified=false
-        loadMillis=0;firstMillis=0;generationMillis=0;outputTokens=0;generatedChars=0;backend=""
+        loadMillis=0;firstMillis=0;generationMillis=0;outputTokens=0;generatedChars=0;backend="";passes=0;outcome="Idle"
         pendingRelease=false
         status.value=State("Closing","Switching to ${next.title}…")
         scope.launch {
@@ -270,6 +272,7 @@ class Ark:Application() {
         if(previous!=null && (previous.question!=q || previous.answer.isBlank())) return
         val old=if(resume) turns.value.dropLast(1) else turns.value.takeLast(59)
         val activePersona=Persona.read(this)
+        passes=0;outcome="Responding"
         val generationStart=now();firstMillis=0;generationMillis=0;generatedChars=0;outputTokens=0
         val displayPersona=previous?.personality?.ifBlank {activePersona.name} ?: activePersona.name
         stopped=false
@@ -312,28 +315,34 @@ class Ark:Application() {
                         answer=safeSaved
                         return@withContext
                     }
+                    val general=channel=="General"
+                    val automatic=general && typed && performancePrefs.getInt("limitChoice",0)==0
+                    val plan=if(automatic && !resume) SectionPlan.parse(q) else null
+                    var index=0
                     var retry=false
-                    for(pass in 0..2) {
+                    val maxPasses=if(plan!=null) plan.titles.size*2 else if(automatic) 4 else 3
+                    for(pass in 0 until maxPasses) {
                         if(stopped) break
                         val extending=answer.isNotEmpty()
-                        val prompt=if(extending) continuation(q,answer,retry) else q
+                        val prompt=plan?.prompt(q,index,retry) ?: if(extending) continuation(q,answer,retry) else q
                         val style=if(spokenLanguage==null) " Finish your last sentence." else ""
-                        val budget=contextSize-608-prompt.toByteArray().size
-                        val general=channel=="General"
+                        val budget=maxOf(180,contextSize-608-prompt.toByteArray().size)
                         val modelInfo=if(general && !isolated && !extending && budget>460)
                             "App by ARKCON. Model: "+selected.title+" by "+selected.developer+".\n" else ""
                         val system=modelInfo+Drafting.systemPrompt(q,persona,notes,lessons,base,style,
                             budget-modelInfo.toByteArray().size,typed,isolated,retry)
                         val limit=outputLimit(replyLimit(contextSize,(system+prompt).toByteArray().size,spokenLanguage!=null))
                             .let { if(persona.level==0 && channel=="General" && !isolated) minOf(it,384) else it }
-                        val prior=window(if(isolated || retry) emptyList() else old.filterNot { Memory.payload(it.question)!=null || it.question.equals("/memory",true) || Sales.sensitive(it.question) || ReplyGuard.invalid(it.question,it.answer) },prompt,system,contextSize,limit)
+                        val prior=window(if(isolated || retry || plan!=null) emptyList() else old.filterNot { Memory.payload(it.question)!=null || it.question.equals("/memory",true) || Sales.sensitive(it.question) || ReplyGuard.invalid(it.question,it.answer) },prompt,system,contextSize,limit)
 
                         val before=answer
                         val part=StringBuilder()
                         var rejected=false
                         var events=0
                         var nextPaint=0L
-                        if(extending) status.value=State("Generating","Continuing reply…")
+                        passes=pass+1
+                        if(plan!=null) status.value=State("Generating","Section "+(index+1)+" / "+plan.titles.size)
+                        else if(extending) status.value=State("Generating","Continuing reply…")
                         try {
                             outputTokens+=stream(system,prior,prompt,limit,if(extending) .15 else if(channel=="General" && !retry) .45 else .25,retry) {piece->
                                 if(stopped) false else {
@@ -343,24 +352,49 @@ class Ark:Application() {
                                     // Guard repetitions without repeatedly scanning every streamed fragment.
                                     if(events%8==0) rejected=ReplyGuard.looping(part.toString())
                                     val moment=now()
-                                    if(!extending && (events==1 || moment>=nextPaint)) {
-                                        turns.value=old+Turn(q,part.toString(),displayPersona)
+                                    if(events==1 || moment>=nextPaint) {
+                                        val live=when {
+                                            plan!=null -> plan.join(before,index,part.toString())
+                                            extending -> before+" "+part
+                                            else -> part.toString()
+                                        }
+                                        turns.value=old+Turn(q,live,displayPersona)
                                         nextPaint=moment+if(visible) 65L else 350L
                                     }
                                     !rejected
                                 }
                             }
                         } catch(t:Exception) {
-                            if(extending && !resume && !stopped) break
-                            if(!rejected || stopped) throw t
+                            if(!rejected || stopped) {
+                                if(extending && !stopped && !resume) {outcome="Partial: generation error";break}
+                                throw t
+                            }
                         }
                         if(stopped) break
                         val raw=part.toString()
+                        if(plan!=null) {
+                            val body=plan.body(index,raw)
+                            if(rejected || ReplyGuard.invalid(q,body) || repeatsPassage(before,body)) {
+                                turns.value=old+Turn(q,before,displayPersona)
+                                if(!retry) {retry=true;continue}
+                                if(before.isEmpty()) error("No complete section. Please retry.")
+                                outcome="Partial: section rejected"
+                                break
+                            }
+                            answer=plan.join(before,index,body)
+                            turns.value=old+Turn(q,answer,displayPersona)
+                            index++
+                            if(index==plan.titles.size) {outcome="All sections generated";break}
+                            retry=false
+                            continue
+                        }
                         val cleaned=if(!general && !extending) Drafting.finalizeDraft(raw,channel) else raw
                         val merged=cleaned?.let {appendReply(before,it)}
                         if(extending && (merged==before || merged==null || rejected || ReplyGuard.invalid(q,raw,spokenLanguage))) {
-                            if(!retry && pass<2) { retry=true;continue }
-                            if(resume) throw IllegalStateException("Could not continue without repeating. Original reply kept.")
+                            turns.value=old+Turn(q,before,displayPersona)
+                            if(!retry && pass+1<maxPasses) { retry=true;continue }
+                            outcome="Partial: continuation rejected"
+                            if(resume && before==previous?.answer) throw IllegalStateException("Could not continue without repeating. Original reply kept.")
                             break
                         }
                         if(rejected || ReplyGuard.looping(raw) || ReplyGuard.invalid(q,raw,spokenLanguage) || cleaned==null) {
@@ -373,16 +407,20 @@ class Ark:Application() {
                             continue
                         }
                         answer=checkNotNull(merged)
-                        if(!general || isolated || retry || extending || performancePrefs.getInt("limitChoice",0)!=0 || stopped || spokenLanguage!=null || !probablyCut(answer,events,limit)) break
+                        if(!automatic || stopped || !probablyCut(raw,events,limit)) break
+                        if(pass+1==maxPasses) outcome="Partial: pass limit"
+                        retry=false
                     }
                 }
             } catch(t:Throwable) { if(!stopped) problem=t }
             if(stopped || problem!=null || answer.isBlank()) {
+                outcome=if(stopped) "Stopped" else "Failed"
                 turns.value=if(previous==null) old else old+previous
                 if(problem!=null) fail(problem) else ready()
                 complete?.invoke(null)
                 return@launch
             }
+            if(outcome=="Responding") outcome=if(passes==0) "Local answer" else "Stream ended"
             generationMillis=now()-generationStart;generatedChars=answer.length
             val turn=Turn(q,answer,displayPersona)
             turns.value=old+turn

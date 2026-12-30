@@ -1,3 +1,11 @@
+# ARK ONE. 5.3.6 — Long replies and continuation
+
+Automatic general text replies can now use up to four generation passes, including retries. Continue keeps the request for inputs up to 1320 UTF-8 bytes and streams provisional text. Rejected restarts or long matching passages can be rolled back. The app reports generation passes and the app's own result in Model Diagnostics. LiteRT fragment counts are not token counts or an engine stop reason.
+
+With Automatic selected, explicit English outlines containing “sections” and 2–8 consecutive numbered headings (request up to 1000 UTF-8 bytes, headings up to 128 each) use one call per section and at most one retry per section. An explicit request to finish with a conclusion adds a final part. Each call gets the request and the active heading. Sections are composed independently. The app trims unfinished tails to the last sentence boundary and keeps accepted sections if a later section fails validation twice. Word counts are approximate. This path may take longer. A user stop cancels the pending turn as before. Fixed limits, model files, package and chat schema are unchanged.
+
+Retest on an upgraded device with the six-section prompt in WindowTest.kt in Balanced and Advanced, Automatic. Check the final answer, time, repeated text, section order, conclusion, pass count, Stop, offline reopen, existing chats and manual Continue. Host checks use synthetic outputs and cannot establish device model quality.
+
 # ARK ONE. 5.3.5 — Continuation and identity fixes
 
 Automatic reply length allows one extra completion for likely truncated general text replies, with a bounded retry. Fixed length settings stay capped per request. Continue buffers the proposed ending before storing it, checks for repeated openings and headings, and preserves the original if a restart is detected twice. These checks are heuristic. Model identity uses the current selection. Recognised profile and identity questions can be resolved locally without changing saved lessons.

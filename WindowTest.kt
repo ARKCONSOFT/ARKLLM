@@ -63,6 +63,40 @@ fun main() {
     check(appendReply(unfinished,unfinished+" boundaries.")==unfinished+" boundaries.")
     check(probablyCut("Please review the remaining items in this order",128,128))
     check(!probablyCut("Everything is complete.”",128,128))
+    val request536="""Explain artificial intelligence to a complete beginner in approximately 800 words.
+
+Cover these six sections in order:
+1. What is artificial intelligence?
+2. How does AI learn?
+3. What are neural networks?
+4. What is a large language model?
+5. What are the limitations of AI?
+6. What is the future of AI?
+
+Use simple English, practical examples and maintain your usual personality throughout. Finish with a short conclusion. Do not repeat any section."""
+    val partial536="1. What is artificial intelligence?\n\nMachines learn.\n\n2. How does AI learn?\n\n"+"Examples can be emails already marked as \""
+    check(request536 in continuation(request536,partial536))
+    check(probablyCut(partial536,384,384))
+    val repeated536="The journey from raw data to intelligent action involves sophisticated algorithms, primarily machine learning."
+    check(appendReply(repeated536+" Our next step is","testing. "+repeated536)==repeated536+" Our next step is")
+    val plan536=checkNotNull(SectionPlan.parse(request536))
+    check(plan536.titles.size==7 && plan536.titles.last()=="Conclusion")
+    var assembled536=""
+    for((i,title) in plan536.titles.withIndex()) {
+        val p=plan536.prompt(request536,i,false)
+        check(request536 in p && p.toByteArray().size<=1320)
+        val body=plan536.body(i,title+"\nBody for section "+i+". Partial tail")
+        check(body=="Body for section "+i+".")
+        assembled536=plan536.join(assembled536,i,body)
+    }
+    check(plan536.titles.all {t->assembled536.lines().count {it==t}==1})
+    check(plan536.body(0,"An example.\n2. How does AI learn?\nRepeated.")=="An example.")
+    check(plan536.body(1,"This ends with a dangling word from").isBlank())
+    check(SectionPlan.parse("1. Hello\n2. Test")==null)
+    check(SectionPlan.parse("Sections\n1. One\n3. Three")==null)
+    check(probablyCut("A long example that ends in we",380,384))
+    check(!probablyCut("The message ends with a quote: \"finished.\"",380,384))
+    check(continuation("x".repeat(1320),partial536).contains("x".repeat(1320)))
     val prompt=continuation(cut,cut)
     check(prompt.toByteArray().size<=1320 && '�' !in prompt && "ഏറ്റവും പുതിയ" in prompt)
     check(speechTag(cut,"en-US")=="ml-IN")
