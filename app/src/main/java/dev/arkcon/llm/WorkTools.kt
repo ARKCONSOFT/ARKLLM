@@ -48,7 +48,7 @@ class WorkTools(private val chat:Chat,private val pdf:PdfPlugin) {
                 isEnabled=false
                 CoroutineScope(Dispatchers.Main).launch {
                     val result=runCatching { withContext(Dispatchers.IO) { CompatibleHistory(chat).trainingMessages() } }
-                    if(current!==dialog || chat.isDestroyed || chat.isFinishing) return@launch
+                    if(current!==dialog || !chat.canPresentPdf()) return@launch
                     isEnabled=true
                     val start=Notes(fields[0].text.toString(),fields[1].text.toString())
                     val pending=result.getOrNull().orEmpty().filter {start.append(it)!=start}
@@ -64,7 +64,7 @@ class WorkTools(private val chat:Chat,private val pdf:PdfPlugin) {
                             fields[0].setText(next.profile)
                             fields[1].setText(next.rules)
                             Toast.makeText(chat,"Review the fields and tap Save to confirm.",Toast.LENGTH_LONG).show()
-                        }.show()
+                        }.show().also {chat.trackLockDialog(it)}
                 }
             }
         })

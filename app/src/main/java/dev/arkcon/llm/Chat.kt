@@ -54,10 +54,20 @@ class Chat:Activity() {
     private lateinit var activityDivider:ActivityDivider
     private var historyDialog:android.app.AlertDialog?=null
 
-    private val locked by lazy { getSharedPreferences("gate",MODE_PRIVATE).getBoolean("lock",false) }
+    private val gatePrefs by lazy { getSharedPreferences("gate",MODE_PRIVATE) }
+    private val gate by lazy { AppLockGate(gatePrefs.getBoolean("lock",false)) }
+    private lateinit var lockScreen:LinearLayout
+    private lateinit var lockMessage:TextView
     private var auth:CancellationSignal?=null
-    private var foreground=false
-    private var authorized=false
+    private val auxiliaryDialogs=mutableListOf<android.app.Dialog>()
+
+    // Nested dialogs are independent windows: do not leave one above the lock screen.
+    fun trackLockDialog(dialog:android.app.Dialog) {
+        auxiliaryDialogs.removeAll {!it.isShowing}
+        auxiliaryDialogs.add(dialog)
+    }
+    private fun android.app.AlertDialog.Builder.showTracked():android.app.AlertDialog =
+        show().also {trackLockDialog(it)}
     private val learning by lazy { Learning(this) }
     private lateinit var replyActions:LinearLayout
     private var lastState:State?=null
@@ -222,7 +232,7 @@ class Chat:Activity() {
                 val labels=options.map {it.title+" • "+if(java.io.File(noBackupFilesDir,it.filename).length()==it.bytes) "On device" else it.storage}.toTypedArray()
                 android.app.AlertDialog.Builder(this).setTitle("Local models")
                     .setSingleChoiceItems(labels,options.indexOf(ark.selected)) {d,i->d.dismiss();ark.selectModel(options[i])}
-                    .setNegativeButton("Cancel",null).show()
+                    .setNegativeButton("Cancel",null).showTracked()
             }
             fun selectPersonality() {
                 val names=(0..1).map {Persona.read(this,it).name}.toTypedArray()
@@ -238,7 +248,7 @@ class Chat:Activity() {
                             val slot=i-2
                             editor=profileEditor(Persona.read(this,slot),slot) {person=Persona.read(this);render(ark.status.value,ark.turns.value)}
                         }
-                    }.setNegativeButton("Cancel",null).show()
+                    }.setNegativeButton("Cancel",null).showTracked()
             }
             fun systemIntent(action:String,uri:android.net.Uri?=null) {
                 runCatching {startActivity(android.content.Intent(action,uri))}.onFailure {toast("Not available on this device")}
@@ -272,7 +282,7 @@ class Chat:Activity() {
                         val modes=PerformanceMode.entries
                         android.app.AlertDialog.Builder(this).setTitle("Performance mode")
                             .setSingleChoiceItems(modes.map {it.title}.toTypedArray(),modes.indexOf(ark.performance)) {d,i->d.dismiss();ark.setPerformance(modes[i])}
-                            .setNegativeButton("Cancel",null).show()
+                            .setNegativeButton("Cancel",null).showTracked()
                     }
                     divider()
                     row("Personality","person",enabled=!voice.active && ark.status.value.phase!="Generating") {selectPersonality()}
@@ -285,11 +295,11 @@ class Chat:Activity() {
                         val modes=arrayOf("Automatic","128 tokens","256 tokens","512 tokens")
                         android.app.AlertDialog.Builder(this).setTitle("Maximum response length")
                             .setSingleChoiceItems(modes,prefs.getInt("limitChoice",0).coerceIn(0,3)) {d,i->prefs.edit().putInt("limitChoice",i).apply();d.dismiss()}
-                            .setNegativeButton("Cancel",null).show()
+                            .setNegativeButton("Cancel",null).showTracked()
                     }
                     row("Model Diagnostics","activity") {
                         android.app.AlertDialog.Builder(this).setTitle("Model diagnostics")
-                            .setMessage(ark.diagnostics()).setPositiveButton("OK",null).show()
+                            .setMessage(ark.diagnostics()).setPositiveButton("OK",null).showTracked()
                     }
                 }
                 "app" -> {
@@ -299,7 +309,7 @@ class Chat:Activity() {
                         android.app.AlertDialog.Builder(this).setTitle("Message text size")
                             .setSingleChoiceItems(sizes,prefs.getInt("font",1).coerceIn(0,2)) {d,i->
                                 prefs.edit().putInt("font",i).apply();d.dismiss();recreate()
-                            }.setNegativeButton("Cancel",null).show()
+                            }.setNegativeButton("Cancel",null).showTracked()
                     }
                     row("Voice & Audio","speaker",!voice.active) {voice.options()}
                     val speaker=Switch(this).apply {
@@ -314,12 +324,16 @@ class Chat:Activity() {
                         runCatching {startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                             .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}.onFailure {toast("Not available on this device")}
                     }
+                    row("App Lock: "+(if(gate.enabled) "On" else "Off"),"rules") {
+                        authenticate(if(gate.enabled) AppLockGate.Purpose.DISABLE else AppLockGate.Purpose.ENABLE)
+                    }
+                    textLine("Requires your fingerprint or device PIN, pattern or password to change.")
                     row("Privacy & Permissions","rules") {systemIntent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+packageName))}
                     row("Storage & Data","memory") {
                         val used=LocalModel.entries.sumOf {java.io.File(noBackupFilesDir,it.filename).length()}
                         android.app.AlertDialog.Builder(this).setTitle("Local storage")
                             .setMessage("Model files: %.2f GB\nFree storage: %.2f GB\nChats and memory are kept on this device. Existing model files are not removed during upgrades.".format(used/1e9,noBackupFilesDir.usableSpace/1e9))
-                            .setPositiveButton("OK",null).show()
+                            .setPositiveButton("OK",null).showTracked()
                     }
                     divider()
                     val web=Switch(this).apply {text="Web Search";textSize=16f;setTextColor(Color.WHITE);minHeight=dp(48);isChecked=webEnabled
@@ -420,7 +434,7 @@ class Chat:Activity() {
         pdf.restore(savedInstanceState)
         window.setDecorFitsSystemWindows(false)
         voice=Voice(this,ark) { render(ark.status.value,ark.turns.value) }
-        if(locked) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if(gate.enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val wide=resources.configuration.screenWidthDp>=640
         val root=column().apply {
             setBackgroundColor(Color.BLACK)
@@ -535,7 +549,7 @@ class Chat:Activity() {
         }
         field=FrameLayout(this)
         input=EditText(this).apply {
-            id=12345;isSaveEnabled=!locked
+            id=12345;isSaveEnabled=!gate.enabled
             textSize=16f
             setSingleLine(false);maxLines=5
             imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEND
@@ -588,13 +602,25 @@ class Chat:Activity() {
         root.addView(activityDivider,-1,dp(13))
         content=root
         screen=FrameLayout(this).apply {setBackgroundColor(Color.BLACK)}
-        if(locked) {
-            content.visibility=View.INVISIBLE
-            content.isClickable=true
-            screen.addView(Button(this).apply { text="Unlock ARK ONE.";setOnClickListener {unlock()} },
-                FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
+        content.visibility=View.INVISIBLE
+        lockScreen=column().apply {
+            setBackgroundColor(Color.BLACK);gravity=Gravity.CENTER
+            setPadding(dp(24),dp(24),dp(24),dp(24))
+            addView(label("ARK ONE.",25).apply {gravity=Gravity.CENTER;setTypeface(null,Typeface.BOLD)},-1,-2)
+            lockMessage=label("Authentication required",15,muted).apply {gravity=Gravity.CENTER;setPadding(0,dp(12),0,dp(16))}
+            addView(lockMessage,-1,-2)
+            addView(Button(this@Chat).apply {
+                text="Unlock ARK ONE."
+                setOnClickListener {
+                    // If Android interrupted a previous prompt, retry explicitly.
+                    gate.pending?.let {cancelAuthentication(it)}
+                    updateGateView()
+                    if(gate.enabled && !gate.canAccess) authenticate(AppLockGate.Purpose.UNLOCK)
+                }
+            },-2,-2)
         }
         screen.addView(content,-1,-1)
+        screen.addView(lockScreen,-1,-1)
         setContentView(screen)
         ui.launch { combine(ark.status,ark.turns) { s,t -> s to t }.collect { (s,t) -> render(s,t) } }
     }
@@ -650,27 +676,24 @@ class Chat:Activity() {
             }.setNegativeButton("Close",null).show()
     }
     private var salesPreview:android.app.AlertDialog?=null
-    private fun activateChat() {
-        if(locked && !authorized) unlock() else showChat()
-    }
     override fun onSaveInstanceState(outState:Bundle) {
         outState.putBoolean("opening",opening)
         outState.putInt("hour",openingHour)
         pdf.save(outState)
         super.onSaveInstanceState(outState)
     }
-    fun canPresentPdf()=foreground && (!locked || authorized) && !isFinishing && !isDestroyed
+    fun canPresentPdf()=gate.canAccess && !isFinishing && !isDestroyed
     fun latestPdfAnswer():String? {
         val turns=ark.turns.value
         val complete=if(ark.status.value.phase=="Generating") turns.dropLast(1) else turns
         return complete.lastOrNull {it.answer.isNotBlank()}?.answer
     }
     fun requestPdfDraft(request:String):Boolean {
-        if(!pdf.enabled || pdf.busy || voice.active || ark.status.value.phase!="Ready" || request.isBlank()) return false
+        if(!canPresentPdf() || !pdf.enabled || pdf.busy || voice.active || ark.status.value.phase!="Ready" || request.isBlank()) return false
         val prompt="Write a complete plain-text document in the requested language. Use readable headings and paragraphs. Request: "+request.trim()
         if(prompt.toByteArray().size>1320) return false
         ark.send(prompt,isolated=true,complete={answer ->
-            if(answer!=null && foreground && (!locked || authorized) && !isFinishing && !isDestroyed && pdf.enabled)
+            if(answer!=null && canPresentPdf() && pdf.enabled)
                 pdf.edit(answer)
         })
         bottom()
@@ -807,50 +830,134 @@ class Chat:Activity() {
     }
     override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
-        if(code==73) voice.permission(results.firstOrNull()==0)
+        if(code==73 && canPresentPdf()) voice.permission(results.firstOrNull()==0)
     }
-    private fun showChat() {
-        if(!foreground) return
-        content.visibility=View.VISIBLE
-        ark.enter()
+    private fun updateGateView() {
+        val access=canPresentPdf()
+        content.visibility=if(access) View.VISIBLE else View.INVISIBLE
+        content.importantForAccessibility=if(access) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        lockScreen.visibility=if(access) View.GONE else View.VISIBLE
+        if(access) ark.enter()
     }
-    private fun unlock() {
-        if(auth!=null) return
-        val signal=CancellationSignal()
-        auth=signal
+
+    private fun finishAuthentication() {
+        val result=gate.finish(SystemClock.elapsedRealtime()) { enabled ->
+            // commit() also updates the in-memory preferences on disk failure.
+            // Restore the old value before reporting failure.
+            val saved=runCatching {gatePrefs.edit().putBoolean("lock",enabled).commit()}.getOrDefault(false)
+            if(!saved) runCatching {gatePrefs.edit().putBoolean("lock",gate.enabled).commit()}
+            saved
+        }
+        when(result) {
+            AppLockGate.Result.APPLIED -> {
+                // Preserve the existing secure-window policy when the lock is enabled.
+                if(gate.enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                input.isSaveEnabled=!gate.enabled
+                lockMessage.text="Authentication required"
+            }
+            AppLockGate.Result.SAVE_FAILED -> lockMessage.text="Could not save App Lock. Try again."
+            AppLockGate.Result.EXPIRED -> lockMessage.text="Authentication expired. Try again."
+            AppLockGate.Result.NONE -> return
+        }
+        updateGateView()
+        if(result==AppLockGate.Result.SAVE_FAILED)
+            Toast.makeText(this,"Could not save App Lock; setting unchanged.",Toast.LENGTH_LONG).show()
+    }
+
+    private fun cancelAuthentication(request:AppLockGate.Request) {
+        if(gate.cancel(request)) {
+            val signal=auth;auth=null;signal?.cancel()
+        }
+    }
+
+    private fun authenticate(purpose:AppLockGate.Purpose) {
+        val request=gate.begin(purpose) ?: return
         val methods=android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
             android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Unlock ARK ONE.")
-            .setAllowedAuthenticators(methods).build()
-            .authenticate(signal,mainExecutor,object:android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
-                override fun onAuthenticationSucceeded(result:android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
-                    if(auth===signal) {auth=null;authorized=true;showChat()}
-                }
-                override fun onAuthenticationError(code:Int,msg:CharSequence?) { if(auth===signal) auth=null }
-            })
+        fun error(message:String) {
+            if(!gate.cancel(request)) return
+            auth=null
+            lockMessage.text=message
+            updateGateView()
+            if(gate.foreground && gate.canAccess) Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+        }
+        val manager=getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+        if(runCatching {manager?.canAuthenticate(methods)}.getOrNull()!=android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) {
+            error("Authentication unavailable. Set up a screen lock or strong biometric in Android Settings, then retry.")
+            return
+        }
+        lockMessage.text="Authenticate using your device"
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
+        updateGateView()
+        voice.leave()
+        val signal=CancellationSignal()
+        auth=signal
+        val title=when(purpose) {
+            AppLockGate.Purpose.UNLOCK -> "Unlock ARK ONE."
+            AppLockGate.Purpose.ENABLE -> "Enable App Lock"
+            AppLockGate.Purpose.DISABLE -> "Disable App Lock"
+        }
+        try {
+            android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle(title)
+                .setAllowedAuthenticators(methods).build()
+                .authenticate(signal,mainExecutor,object:android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
+                    override fun onAuthenticationSucceeded(result:android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
+                        if(auth!==signal || !gate.authenticated(request,SystemClock.elapsedRealtime())) return
+                        auth=null
+                        finishAuthentication()
+                    }
+                    override fun onAuthenticationError(code:Int,msg:CharSequence?) {
+                        if(auth===signal) error(msg?.toString()?.ifBlank {"Authentication canceled"} ?: "Authentication canceled")
+                    }
+                })
+        } catch(e:RuntimeException) {
+            signal.cancel()
+            error("Unable to start authentication. Try again.")
+        }
     }
-    override fun onStart() {
-        super.onStart()
-        foreground=true
-        activateChat()
+
+    override fun onResume() {
+        super.onResume()
+        gate.resume()
+        finishAuthentication()
+        updateGateView()
+        if(gate.enabled && !gate.canAccess && gate.pending==null) authenticate(AppLockGate.Purpose.UNLOCK)
     }
-    override fun onStop() {
-        foreground=false;authorized=false
+
+    private fun dismissPrivateDialogs() {
         secretaryDialog?.dismiss();secretaryDialog=null
         navigation?.dismiss();navigation=null
         searchDialog?.dismiss();searchDialog=null
         editor?.dismiss();editor=null
-        if(locked) {content.visibility=View.INVISIBLE;pdf.closeDialogs()}
+        auxiliaryDialogs.toList().forEach {it.dismiss()};auxiliaryDialogs.clear()
+        if(gate.enabled) pdf.closeDialogs()
         salesPreview?.dismiss();salesPreview=null
         learning.close();settingsWork.close()
         historyDialog?.dismiss();historyDialog=null
         voice.leave()
+    }
+
+    override fun onPause() {
+        gate.pause()
+        if(gate.enabled || gate.pending!=null) {
+            updateGateView()
+            dismissPrivateDialogs()
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
+        }
+        super.onPause()
+    }
+
+    override fun onStop() {
+        gate.pause()
+        dismissPrivateDialogs()
+        if(gate.enabled) updateGateView()
         ark.leave()
         super.onStop()
     }
     override fun onDestroy() {
+        gate.pending?.let {cancelAuthentication(it)}
         pdf.destroy(isChangingConfigurations)
-        auth?.cancel();auth=null;ui.cancel();super.onDestroy()
+        ui.cancel();super.onDestroy()
     }
 }
-
