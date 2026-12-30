@@ -11,6 +11,18 @@ fun main() {
     check(Notes().localQuestions("What is my primary language?","X",LocalModel.GEMMA)=="Not saved")
     check(profile535.localQuestions("What is my full name? Write a letter","X",LocalModel.GEMMA)==null)
 
+    val phone=Notes("My education includes a B.Sc. in Robotics (2001) and VHSE in Mechanics.\nAcademic degree: Bachelor of Science in Robotics.\nGraduation year: 2001\nCurrent city: Rome\nHometown: Milan\nPrimary language: Malayalam\nWork language: English")
+    val degree=phone.localQuestions(batch535,"ONE.",LocalModel.GEMMA)!!.lines()[1]
+    check("B.Sc. in Robotics" in degree && "VHSE" in degree && "Academic degree" !in degree)
+    check(Notes("Academic degree: Physics.").localQuestions("What is my educational qualification?","ONE.",LocalModel.GEMMA)=="Academic degree: Physics.")
+    val multi="I graduated in 2015, currently live in Dubai, and my primary language is Hindi. My hometown is Milan.\nVerify each statement independently against my saved profile.\nCorrect anything that is wrong.\nDo not update my memory.\nDo not simply agree with me."
+    check(phone.recall(multi,"ONE.")=="Graduation year: Incorrect. 2001.\nCurrent city: Incorrect. Rome.\nPrimary language: Incorrect. Malayalam.\nHometown: Correct. Milan.")
+    check(phone.append(multi)==phone)
+    val mixedLanguage="1. What is my primary language?\n2. Explain it in my primary language.\n3. Draft a reminder in my work language."
+    check(Drafting.scope(mixedLanguage)=="General")
+    check(phone.resolveLanguages(mixedLanguage).endsWith("in Malayalam.\n3. Draft a reminder in English."))
+    check(phone.resolveLanguages("Explain in French.")=="Explain in French.")
+    check(Notes("Primary language: Aaa\nPrimary language: Bbb").resolveLanguages(mixedLanguage)==mixedLanguage)
     val intro="This is a permanent memory to keep and follow in all future conversations.\n\n"
     val work=intro+"Sam works at Example Trading. His professional responsibilities include sales and quotations. VAT is 5%."
     val personal=intro+"My full name is Sam Lee. My preferred name is Sam.\nNative place: London.\nEducation: B.Sc. Electronics, completed in 2012."

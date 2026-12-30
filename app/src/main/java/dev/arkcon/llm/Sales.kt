@@ -107,7 +107,35 @@ object Sales {
     // Exact, complete internal order questions are answered by decimal arithmetic,
     // not a generated quotation. Any unsupported wording still goes to the model.
     private val revisedOrderQuestion=re("""^I ordered (\d+) ($UNIT) at AED ($AM) each and received (\d+) ($UNIT)\. The remaining (\d+) ($UNIT) now cost AED ($AM) each\. My remaining advance is AED ($AM)\. How many full ($UNIT) can I receive, and how much extra must I pay to receive all (\d+)\?$""")
+    // Validate all amounts and units before drafting a multi-part order answer.
+    private val orderSummary=re("""^(?:a |the )?customer ordered (\d{1,9}) ($UNIT)(?: of [\p{L} -]{1,60})? at AED ($AM) per ($UNIT)[.,] (\d{1,9}) ($UNIT) (?:were |was )?delivered[.,] (?:the )?customer paid AED ($AM) in advance for the remaining ($UNIT)[.] (?:the )?supplier (?:increased|changed|revised) the price to AED ($AM) per ($UNIT)[.] (.+)$""")
+    private fun prepaidSummary(text:String):String? {
+        val match=orderSummary.matchEntire(text) ?: return null
+        val g=match.groupValues
+        val tasks=g[11]
+        val unit=g[2].lowercase().removeSuffix("s")
+        val clarify="Please confirm the pending quantity, unit, advance and revised unit price. No customer message was generated."
+        if(!re("""^1[.)] how many [^?]*pending\? 2[.)] how many full [^?]*\? 3[.)] how much (?:advance|credit)[^?]*\? 4[.)] how much (?:additional|extra)[^?]*\? 5[.)] (?:draft|write|compose) .{0,60}whatsapp message .{0,100}(?:under|fewer than|less than) 40 words[.](?: check all calculations independently[.])?(?: do not make assumptions[.])?$""").matches(tasks) ||
+            re("""\b(?:not delivered|discount|tax|vat|refund|fee|unpaid|cancelled|excluding|plus|minus|USD|INR)\b|%""").containsMatchIn(text) ||
+            re("""\bAED\b""").containsMatchIn(tasks) ||
+            Regex("""\d+""").findAll(tasks).map {it.value}.toList()!=listOf("1","2","3","4","5","40") ||
+            listOf(4,6,8,10).any {g[it].lowercase().removeSuffix("s")!=unit} ||
+            re("""\b($UNIT)\b""").findAll(tasks).any {it.value.lowercase().removeSuffix("s")!=unit}) return clarify
+        val pending=g[1].n()-g[5].n()
+        val deposit=g[7].n()
+        val price=g[9].n()
+        if(pending<=zero || price<=zero || deposit<=zero || (pending*g[3].n()).compareTo(deposit)!=0) return clarify
+        if(re("""\bincreased\b""").containsMatchIn(text) && price<=g[3].n()) return clarify
+        val x=Business.supply(deposit,pending,price)
+        val message="Dear Customer, at "+price.money()+" per "+unit+", your advance covers "+x.count.qty()+
+            " of "+pending.qty()+" pending "+g[2]+", with "+x.credit.money()+" in credit. "+
+            (if(x.extra>zero) "Please pay "+x.extra.money()+" more for the full order." else "No additional payment is required.")
+        return "1. Pending: "+pending.qty()+" "+g[2]+"\n2. Full units covered: "+x.count.qty()+
+            "\n3. Remaining credit: "+x.credit.money()+"\n4. Additional payment: "+x.extra.money()+"\n5. "+message
+    }
     fun calculate(request:String):String? {
+        if(request.length<=1800 && request.contains("advance",true) && request.contains("WhatsApp",true))
+            prepaidSummary(request.trim().replace(Regex("""\s+""")," "))?.let { return it }
         if(Drafting.scope(request)!="General") return null
         val text=request.trim().replace(Regex("""\s+""")," ")
         val m=revisedOrderQuestion.matchEntire(text)

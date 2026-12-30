@@ -3,7 +3,7 @@ package dev.arkcon.llm
 /** Read-only comparisons. Neither the claim nor chat history supplies evidence. */
 object ProfileCheck {
     private enum class Field(val label:String, val key:String, val claim:String=key) {
-        CITY("Current city","(?:my )?(?:current residential city|current city|city of residence)(?: is |: *)|i (?:currently )?live in ","(?:i (?:currently )?live in |(?:my )?(?:current )?city(?: is |: *)|is my (?:current )?city |do i live in )"),
+        CITY("Current city","(?:my )?(?:current residential city|current city|city of residence)(?: is |: *)|i (?:currently )?live in ","(?:(?:i )?currently live in |i live in |(?:my )?(?:current )?city(?: is |: *)|is my (?:current )?city |do i live in )"),
         LANGUAGE("Primary language","(?:my )?primary language(?: is |: *)","(?:my )?primary language(?: is |: *)"),
         YEAR("Graduation year","(?:my )?graduation year(?: is |: *)|i graduated in ","(?:i graduated in |did i graduate in |(?:my )?graduation year(?: is |: *)|is my graduation year )"),
         HOME("Hometown","(?:my )?(?:hometown|native place)(?: is |: *)","i am originally from |(?:my )?(?:hometown|native place)(?: is |: *)"),
@@ -66,7 +66,7 @@ object ProfileCheck {
     private val source=Regex("""\b(?:saved|stored|previously saved) (?:profile|memory|memories|data|facts)\b""")
     private val action=Regex("""\b(?:verify|check|compare|confirm|validate|fact-check)\b""")
     private val lead=Regex("""^(?:please )?(?:verify|check|compare|confirm|validate|fact-check)(?: (?:these|my|the) claims?)?(?: (?:against|using|with|from) (?:my |the )?(?:previously )?(?:saved|stored) (?:profile|memory|memories|data|facts))?[:, ]+""")
-    private val instructions=Regex("""(?: correct any incorrect information[.])?(?: do not update(?: or overwrite)? my existing memory[.])?$""")
+    private val instructions=Regex("""(?: correct (?:any incorrect information|anything that is wrong)[.])?(?: do not update(?: or overwrite)? my (?:existing )?memory[.])?(?: do not simply agree with me[.])?$""")
     private val tail=Regex("""[,.?; ]+(?:(?:please )?(?:verify|check|compare|confirm|validate|fact-check)(?: (?:each|these|my|the|all) (?:claims?|statements?)(?: independently)?)? )?(?:against|using|with|from|according to|based on|in) (?:my |the )?(?:previously )?(?:saved|stored) (?:profile|memory|memories|data|facts)[.?! ]*$""")
     fun answer(profile:String,input:String):String? {
         if(!input.contains("saved",true) && !input.contains("stored",true)) return null

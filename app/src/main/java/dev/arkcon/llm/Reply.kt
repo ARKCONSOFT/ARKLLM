@@ -111,7 +111,7 @@ fun repeatsPassage(previous:String,extra:String):Boolean {
 
 // A numbered long-form request gets one bounded generation per section.
 // Only opt in for explicit section outlines. Normal questions and lists stay unchanged.
-class SectionPlan private constructor(val titles:List<String>,private val target:Int) {
+class SectionPlan private constructor(val titles:List<String>,private val target:Int,private val requested:Int?) {
     companion object {
         private val numbered=Regex("""(?m)^[ \t]*(\d+)[.)][ \t]+([^\r\n]+)""")
         fun parse(q:String):SectionPlan? {
@@ -124,28 +124,74 @@ class SectionPlan private constructor(val titles:List<String>,private val target
             val conclusion=Regex("""(?i)\b(?:finish|end|conclude) with (?:a )?(?:short |brief )?conclusion\b""").containsMatchIn(q)
             if(conclusion && !titles.last().contains("conclusion",true)) titles.add("Conclusion")
             val words=if(total==null) 95 else ((total-if(conclusion) 45 else 0)/items.size).coerceIn(15,180)
-            return SectionPlan(titles,words)
+            return SectionPlan(titles,words,total)
         }
     }
-    fun prompt(q:String,index:Int,retry:Boolean):String {
+    private val space=Regex("""\s+""")
+    private val terminal=Regex("""[.!?।。！？][”"’')*]*(?=\s|$)""")
+    private fun count(text:String)=if(text.isBlank()) 0 else text.trim().split(space).size
+    private fun goal(index:Int,previous:String):Int {
+        if(titles[index]=="Conclusion") return minOf(target,45)
+        val total=requested ?: return target
+        val closing=titles.last()=="Conclusion"
+        val remaining=titles.size-index-(if(closing) 1 else 0)
+        val room=total-count(previous)-titles.drop(index).sumOf {count(it)}-(if(closing) minOf(45,target) else 0)
+        return (room/remaining.coerceAtLeast(1)).coerceIn(15,180)
+    }
+    fun tokenCap(index:Int,previous:String,limit:Int):Int {
+        if(requested==null && titles[index]!="Conclusion") return limit
+        return minOf(limit,goal(index,previous)*3+56)
+    }
+    fun prompt(q:String,index:Int,retry:Boolean,previous:String=""):String {
         val title=titles[index]
-        val count=if(title=="Conclusion") minOf(target,45) else target
-        return q+"\n\nWrite ONLY the body for \"$title\". Other sections handled separately. "+
-            "About "+(if(retry) maxOf(12,count*2/3) else count)+" words. No heading, introduction to other sections or repetition. Finish with a complete sentence."
+        val words=goal(index,previous)
+        val closing=title=="Conclusion"
+        val task=if(closing) "Close the answer in your own words. Give one takeaway. No new topics."
+            else "Stay on this topic. Do not preview later sections."
+        val base=q+"\n\nWrite ONLY the body for \"$title\". "+task+
+            " About "+(if(retry) maxOf(12,words*2/3) else words)+" words. No heading. Finish with a complete sentence."
+        if(!closing || previous.isBlank()) return base
+        // Use only content accepted in this answer, within the 2K prompt budget.
+        val cue=previous.lineSequence().filter {it.isNotBlank() && it !in titles}
+            .mapNotNull {line->terminal.find(line)?.let {line.take(it.range.last+1)}}
+            .filter {it.toByteArray().size<=185}.toList()
+        val context=if(retry) cue.takeLast(2) else cue.take(1)+cue.takeLast(1)
+        var result=base
+        for(sentence in context.distinct()) {
+            val next=result+"\nEarlier point: "+sentence
+            if(next.toByteArray().size<=1320) result=next
+        }
+        return result
+    }
+    fun rejection(q:String,previous:String,body:String,loop:Boolean):String?=when {
+        loop || ReplyGuard.looping(body) -> "loop"
+        body.isBlank() -> "no complete sentence"
+        ReplyGuard.invalid(q,body) -> "invalid output"
+        repeatsPassage(previous,body) -> "duplicate passage"
+        else -> null
     }
     fun join(previous:String,index:Int,body:String)=
         (if(previous.isBlank()) "" else previous.trimEnd()+"\n\n")+titles[index]+"\n\n"+body
-    fun body(index:Int,raw:String):String {
+    fun body(index:Int,raw:String,previous:String=""):String {
         val title=titles[index]
         val lines=raw.trim().lines().toMutableList()
+        if(title=="Conclusion") lines[0]=lines[0].replaceFirst(
+            Regex("""(?i)^[#*\s]*(?:\d+[.)]\s*)?conclusion\**\s*[:：]\**\s*"""),"")
         val first=lines.first().trim(' ','#','*',':')
-        if(first.equals(title,true) || first.equals(title.substringAfter(". "),true)) lines.removeAt(0)
+        if(first.equals(title.substringAfter(") "),true) || first.equals(title,true) || first.equals(title.substringAfter(". "),true)) lines.removeAt(0)
         val text=lines.takeWhile {line->
             val clean=line.trim(' ','#','*',':')
             titles.none {it.equals(clean,true) || it.substringAfter(". ").equals(clean,true)}
         }.joinToString("\n").trim()
         // Discard an incomplete tail instead of carrying it into the next section.
-        val end=Regex("""[.!?।。！？][”"’')*]*(?=\s|$)""").findAll(text).lastOrNull() ?: return ""
-        return text.take(end.range.last+1)
+        val ends=terminal.findAll(text).map {it.range.last+1}.toList()
+        val last=ends.lastOrNull() ?: return ""
+        if(requested==null && title!="Conclusion") return text.take(last)
+        val words=goal(index,previous)
+        val allowance=words+maxOf(5,words/12)
+        // Preserve complete sentences even when the first one exceeds its share.
+        val boundary=space.findAll(text).drop(allowance-1).firstOrNull()?.range?.first ?: last
+        val stop=ends.lastOrNull {it<=boundary} ?: ends.first()
+        return text.take(stop)
     }
 }

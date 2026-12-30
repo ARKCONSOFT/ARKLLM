@@ -6,6 +6,13 @@ fun main(){
         check(expect.all {it in answer}){answer}
         return answer
     }
+    val combined="A customer ordered 30 drums of adhesive at AED 532 per drum. 16 drums were delivered. The customer paid AED 7,448 in advance for the remaining drums. The supplier increased the price to AED 570 per drum. 1. How many drums are pending? 2. How many full drums can be supplied using the advance at the new price? 3. How much advance remains after supplying those full drums? 4. How much additional payment is required to supply all pending drums? 5. Draft a professional WhatsApp message explaining the situation to the customer in fewer than 40 words. Check all calculations independently. Do not make assumptions."
+    val result=checkNotNull(Sales.calculate(combined))
+    check(result.lines().take(4)==listOf("1. Pending: 14 drums","2. Full units covered: 13","3. Remaining credit: AED 38.00","4. Additional payment: AED 532.00")) {result}
+    check(result.substringAfter("5. ").split(" ").size<40)
+    check("AED 392.00" in Sales.calculate(combined.replace("570","560"))!!)
+    for(bad in listOf(combined.replace("7,448","7,447"),combined.replace("570","0"),combined.replace("16 drums","16 bags")))
+        check(Sales.calculate(bad)!!.startsWith("Please confirm"))
     val quote="Mr Ahmed 18mm marine plywood 50 sheets cost 85 AED per sheet add 15% markup and 5% VAT. Make customer quotation WhatsApp EC mode. Do not disclose cost or profit."
     val a=verify(quote,"Hi Mr Ahmed","18mm marine plywood","50 sheets","97.75","4,887.50","244.38","5,131.88")
     check(listOf("cost","markup","profit","85","15%").none {a.contains(it,true)})

@@ -306,6 +306,7 @@ class Ark:Application() {
                     val base=if(spokenLanguage==null) (if(ReplyGuard.english(q)) "Reply in English unless another language is requested. Answer directly." else SYSTEM) else "Answer in $spokenLanguage in 1-3 short spoken sentences. Use plain text."
                     val notes=if(isolated) Notes() else Memory.read(prefs)
                     val typed=spokenLanguage==null && !isolated
+                    val request=if(typed) notes.resolveLanguages(q) else q
                     val lessons=if(!isolated) Learning.read(this@Ark) else emptyList()
                     val channel=if(typed) Drafting.scope(q) else "General"
                     val saved=if(typed && !resume) Drafting.exact(q,lessons) ?:
@@ -317,14 +318,14 @@ class Ark:Application() {
                     }
                     val general=channel=="General"
                     val automatic=general && typed && performancePrefs.getInt("limitChoice",0)==0
-                    val plan=if(automatic && !resume) SectionPlan.parse(q) else null
+                    val plan=if(automatic && !resume) SectionPlan.parse(request) else null
                     var index=0
                     var retry=false
                     val maxPasses=if(plan!=null) plan.titles.size*2 else if(automatic) 4 else 3
                     for(pass in 0 until maxPasses) {
                         if(stopped) break
                         val extending=answer.isNotEmpty()
-                        val prompt=plan?.prompt(q,index,retry) ?: if(extending) continuation(q,answer,retry) else q
+                        val prompt=plan?.prompt(request,index,retry,answer) ?: if(extending) continuation(request,answer,retry) else request
                         val style=if(spokenLanguage==null) " Finish your last sentence." else ""
                         val budget=maxOf(180,contextSize-608-prompt.toByteArray().size)
                         val modelInfo=if(general && !isolated && !extending && budget>460)
@@ -333,6 +334,7 @@ class Ark:Application() {
                             budget-modelInfo.toByteArray().size,typed,isolated,retry)
                         val limit=outputLimit(replyLimit(contextSize,(system+prompt).toByteArray().size,spokenLanguage!=null))
                             .let { if(persona.level==0 && channel=="General" && !isolated) minOf(it,384) else it }
+                        val sectionLimit=plan?.tokenCap(index,answer,limit) ?: limit
                         val prior=window(if(isolated || retry || plan!=null) emptyList() else old.filterNot { Memory.payload(it.question)!=null || it.question.equals("/memory",true) || Sales.sensitive(it.question) || ReplyGuard.invalid(it.question,it.answer) },prompt,system,contextSize,limit)
 
                         val before=answer
@@ -344,7 +346,7 @@ class Ark:Application() {
                         if(plan!=null) status.value=State("Generating","Section "+(index+1)+" / "+plan.titles.size)
                         else if(extending) status.value=State("Generating","Continuing reply…")
                         try {
-                            outputTokens+=stream(system,prior,prompt,limit,if(extending) .15 else if(channel=="General" && !retry) .45 else .25,retry) {piece->
+                            outputTokens+=stream(system,prior,prompt,sectionLimit,if(extending) .15 else if(channel=="General" && !retry) .45 else .25,retry) {piece->
                                 if(stopped) false else {
                                     events++
                                     if(firstMillis==0L) firstMillis=now()-generationStart
@@ -373,12 +375,13 @@ class Ark:Application() {
                         if(stopped) break
                         val raw=part.toString()
                         if(plan!=null) {
-                            val body=plan.body(index,raw)
-                            if(rejected || ReplyGuard.invalid(q,body) || repeatsPassage(before,body)) {
+                            val body=plan.body(index,raw,before)
+                            val reason=plan.rejection(q,before,body,rejected)
+                            if(reason!=null) {
                                 turns.value=old+Turn(q,before,displayPersona)
                                 if(!retry) {retry=true;continue}
                                 if(before.isEmpty()) error("No complete section. Please retry.")
-                                outcome="Partial: section rejected"
+                                outcome="Partial: section "+(index+1)+" / "+plan.titles.size+" - "+reason
                                 break
                             }
                             answer=plan.join(before,index,body)

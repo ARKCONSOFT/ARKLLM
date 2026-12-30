@@ -105,6 +105,34 @@ data class Notes(val profile:String="",val rules:String="") {
         return answers.mapIndexed { i,value->if(numbered) (i+1).toString()+". "+value else value }.joinToString("\n")
     }
 
+    private fun education():String {
+        val fields=sentences(profile).map {it.trim()}.filter {
+            Regex("""(?i)^(?:my )?(?:education|educational qualification|qualification|(?:academic )?degree)(?::\s*| is | includes )\S""").containsMatchIn(it)
+        }.distinctBy {it.lowercase()}
+        // Keep the original wording, including technical qualifications. Avoid
+        // repeating an equivalent degree stored separately as a structured field.
+        fun normalized(s:String)=s.lowercase().replace("bachelor of science","bsc")
+            .replace(Regex("""[^\p{L}\p{N}]+""")," ").replace("b sc ","bsc ").trim()
+        val values=fields.filterNot {field->
+            field.startsWith("Academic degree:",true) && fields.any {
+                !it.startsWith("Academic degree:",true) &&
+                    (" "+normalized(it)+" ").contains(" "+normalized(field.substringAfter(':'))+" ")
+            }
+        }
+        if(values.size>1 && values.none {it.contains(" includes ",true)}) return "No unambiguous saved value."
+        return values.joinToString(" ").ifEmpty {"Not saved"}
+    }
+
+    // Resolve explicit output-language references without modifying the saved turn.
+    fun resolveLanguages(q:String):String {
+        val directive=Regex("""(?i)\bin my (primary|work|professional communication) language\b""")
+        return directive.replace(q) {hit->
+            val key=if(hit.groupValues[1].equals("primary",true)) "Primary language" else "Work language"
+            val value=ProfileCheck.lookup(profile,key)
+            if(value=="Not saved" || !Regex("""[\p{L}]{2,24}""").matches(value)) hit.value else "in "+value
+        }
+    }
+
     // Answer only complete, recognized requests. Keep model metadata out of shared lessons.
     fun localQuestions(input:String,name:String,model:LocalModel):String? {
         val q=input.lowercase().replace("’","'").replace(Regex("""\s+""")," ").trim()
@@ -139,10 +167,7 @@ data class Notes(val profile:String="",val rules:String="") {
                 "when did i graduate","what is my graduation year" -> ProfileCheck.lookup(profile,"Graduation year")
                 "where do i currently live","what is my current city" -> ProfileCheck.lookup(profile,"Current city")
                 "where is my hometown","what is my hometown" -> ProfileCheck.lookup(profile,"Hometown")
-                "what is my educational qualification" -> {
-                    val values=sentences(profile).filter {Regex("""(?i)^(my )?(education|educational qualification|qualification|degree)(:| is )""").containsMatchIn(it)}.distinct()
-                    if(values.size>1) "No unambiguous saved value." else values.firstOrNull() ?: "Not saved"
-                }
+                "what is my educational qualification" -> education()
                 else -> return null
             }
             val value=if(answer=="Not saved" && "not available in saved memory" in q) "Not available in saved memory." else answer
@@ -204,7 +229,7 @@ data class Notes(val profile:String="",val rules:String="") {
             "what are my professional responsibilities","what are my responsibilities" -> answers.add(fact("Responsibilities",responsibilityPattern))
             "what is my native place and educational qualification","what is my native place","what is my educational qualification" -> {
                 if("native" in p) answers.add(fact("Native place","^(my )?native place"))
-                if("educational" in p) answers.add(fact("Education","^(my )?(education|qualification|degree)"))
+                if("educational" in p) answers.add("Education: "+education())
             }
             else -> return null
         }

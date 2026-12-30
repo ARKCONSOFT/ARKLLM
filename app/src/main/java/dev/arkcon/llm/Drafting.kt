@@ -19,6 +19,10 @@ object Drafting {
     fun scope(q:String):String {
         val text=q.trim()
         if(meta.containsMatchIn(text)) return "General"
+        // A draft inside a numbered questionnaire is only one part of the answer.
+        if(Regex("""(?m)^[ \t]*1[.)][ \t]+.*\?""").containsMatchIn(text) &&
+            Regex("""(?im)^[ \t]*[2-9][.)][ \t]+(?:draft|write|compose|prepare)\b""").containsMatchIn(text) &&
+            text.contains("my primary language",true)) return "General"
         val draft=message.containsMatchIn(text)
         val ecMode=ecRequested(text)
         val explicitEmail=Regex("""(?i)^e-?mail\b""").containsMatchIn(text) || (draft && email.containsMatchIn(text))

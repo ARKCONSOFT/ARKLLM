@@ -1,3 +1,11 @@
+# ARK ONE. 5.3.8 — Stability update
+
+Saved-profile queries recognize narrative education and academic degree fields, compound location claims and additional read-only verification instructions. Typed prompts can resolve “in my primary language” and “in my work language” from a single unambiguous saved language. A numbered language questionnaire can include a drafting task without becoming a draft-only request. Isolated requests still exclude saved profile data.
+
+The supported combined prepaid order question checks delivered quantities, matching units, deposit and prices before returning four calculations and a short customer draft. Other wording may still require clarification. No message is sent.
+
+Automatic outlined answers budget remaining words across sections, cap generation per section, and give a requested conclusion bounded excerpts from accepted text. Diagnostics report the section and rejection category when a later section fails twice. Word targets remain approximate. A valid sentence can exceed its share. Phone checks are required for response time, language adherence, model output, installation over 5.3.7 and retained data. No changes to storage, models, package, permissions or UI.
+
 # ARK ONE. 5.3.7 — ARKCON launcher icon
 
 ARKCON and ARK ONE now share the red and white A with the red square. The original PNG is in app/src/main/res/drawable-nodpi/ark_logo.png. The adaptive launcher uses a vector foreground on black. No chat, inference or storage changes in this release.
