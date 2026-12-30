@@ -25,8 +25,8 @@ for suite in history_test.py private_window_test.py startup_test.py; do
 done
 run_check native_symbols bash native_symbols_test.sh || :
 cd build
-if run_check compile_tests java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -cp "code.jar:$(echo deps/*.jar|tr ' ' ':')" ../AppLockGateTest.kt ../VaultCoreTest.kt ../RegressionTest.kt ../MemoryTest.kt ../GuardTest.kt ../ModelTest.kt ../SecretaryTest.kt ../WindowTest.kt ../BusinessTest.kt ../LearningTest.kt ../SalesTest.kt -d check.jar; then
-    for suite in Window Business Learning Sales Secretary Model Guard Memory Regression VaultCore AppLockGate; do
+if run_check compile_tests java -cp 'compiler.jar:deps/*' org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -cp "code.jar:$(echo deps/*.jar|tr ' ' ':')" ../AppLockGateTest.kt ../VaultCoreTest.kt ../RegressionTest.kt ../MemoryTest.kt ../GuardTest.kt ../ModelTest.kt ../SecretaryTest.kt ../WindowTest.kt ../BusinessTest.kt ../LearningTest.kt ../SalesTest.kt ../MenuTest.kt -d check.jar; then
+    for suite in Window Business Learning Sales Secretary Model Guard Memory Regression VaultCore AppLockGate Menu; do
         run_check "$suite" java -cp 'code.jar:check.jar:deps/*' "dev.arkcon.llm.${suite}TestKt" || :
     done
 else

@@ -16,7 +16,22 @@ assert startup.index('setContentView(screen)') < startup.index('uiReady=true') <
 assert 'window.insetsController' not in startup
 assert 'if(uiReady) render(' in startup
 assert 'catch(e:RuntimeException)' in chat.split('private fun restoreNavigationIfAllowed()', 1)[1].split('private val settingsWork', 1)[0]
+nav = chat.split('private fun showNavigation', 1)[1].split('private fun historyGroup', 1)[0]
+assert 'MenuNav(initial)' in nav
+assert 'dialog.navigateBack()' in nav
+assert nav.index('dialog.showSecure()') < nav.index('PRIORITY_OVERLAY')
+assert 'PRIORITY_OVERLAY' in nav
+assert 'unregisterOnBackInvokedCallback' in nav
+assert 'PRIORITY_DEFAULT' not in nav
+ark = (root/'java/dev/arkcon/llm/Ark.kt').read_text()
+assert 'if(!isolated && Memory.payload(q)==null)' in ark
+assert 'if(!isolated && !resume)' in ark
+assert 'if(resume && !isolated &&' in ark
+assert 'val notes=if(isolated) Notes() else Memory.read(prefs)' in ark
+assert 'val lessons=if(!isolated) Learning.read(this@Ark) else emptyList()' in ark
+assert 'if(stopped) {c.cancelProcess();throw CancellationException()}' in ark
+assert 'outcome=if(stopped) "Stopped"' in ark
 styles={style.attrib['name'] for style in ET.parse(root/'res/values/styles.xml').getroot().findall('style')}
 assert {'ArkTheme','ArkLightTheme','ArkDialog','ArkLightDialog'} <= styles
 assert (root/'res/drawable/dialog_panel_light.xml').is_file()
-print('Startup source guards passed (safe default, optional theme, private window, post-attachment appearance, restored drawer)')
+print('Startup source guards passed (safe default, optional theme, private window, post-attachment appearance, restored drawer, nested menu back, isolated requests, stop cancellation)')

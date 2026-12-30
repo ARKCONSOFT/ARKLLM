@@ -1,3 +1,11 @@
+# ARK ONE. 5.4.0 — Stable release
+
+This release consolidates the 5.3.0–5.3.8 stability work and keeps the same package, signing identity, storage schema, model pins and permissions. Upgrade in place over 5.3.8 and keep existing app data.
+
+Nested menu Back now steps up one page at a time: Plugins returns to App Settings, a footer page returns to the menu root, and Back on the root closes the drawer. The previous Android 13+ dialog callback could dismiss the whole menu from a nested page. Saved-profile checks keep compound city and hometown values together, still handle up to eight claims, and remain read-only. Isolated requests continue to exclude saved profile, rules and lessons. Numbered language questionnaires that include a drafting task stay general requests.
+
+No icons or visual design changed. Host checks cover menu back navigation, profile comparison, identity, outlined replies, prepaid orders and EC/template guards. Phone checks are still required for nested menu Back, installation over 5.3.8, retained chats and /memory, model switching, long replies, Continue, Stop, and offline reopen. Native generation and Android lifecycle behaviour need device testing.
+
 # ARK ONE. 5.3.8 — Stability update
 
 Saved-profile queries recognize narrative education and academic degree fields, compound location claims and additional read-only verification instructions. Typed prompts can resolve “in my primary language” and “in my work language” from a single unambiguous saved language. A numbered language questionnaire can include a drafting task without becoming a draft-only request. Isolated requests still exclude saved profile data.

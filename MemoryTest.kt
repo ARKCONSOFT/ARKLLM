@@ -127,6 +127,29 @@ fun main() {
     check(identityNotes.recall("Who developed another app?","Nova")==null)
     check(identityNotes.recall(identityThree.replace("three","five"),"Nova")==null)
     check(identityNotes.append(identityFive)==identityNotes && identityNotes.append(identityThree)==identityNotes)
+    val compound=Notes("I live in Sharjah, United Arab Emirates.\nHometown: Kannur, Kerala.\nPrimary language: Malayalam\nWork language: English")
+    check(compound.recall("Verify against my saved profile: I live in Sharjah, United Arab Emirates.","A")=="Current city: Correct. Sharjah.")
+    check(compound.recall("Verify against my saved profile: hometown: Kannur, Kerala.","A")=="Hometown: Correct. Kannur.")
+    check(compound.recall("I live in Dubai, United Arab Emirates. Check each claim against my saved profile.","A")=="Current city: Incorrect. Sharjah.")
+    check(compound.append("Verify against my saved profile: I live in Sharjah, United Arab Emirates.")==compound)
+    val eightProfile=Notes("Current city: Sharjah\nPrimary language: Malayalam\nGraduation year: 2012\nHometown: Kannur\nPreferred name: Sam\nWork language: English\nUniversity name: University of Kerala\nBlood group: O+")
+    val eight="Verify against my saved profile: current city: Dubai, primary language: Malayalam, graduation year: 2014, hometown: Kannur, preferred name: Sam, work language: English, university name: University of Kerala, blood group: O positive."
+    val eightOut=checkNotNull(eightProfile.recall(eight,"A"))
+    check(eightOut.lines().size==8) {eightOut}
+    check(eightOut.lines()[0]=="Current city: Incorrect. Sharjah.")
+    check(eightOut.lines()[1]=="Primary language: Correct. Malayalam.")
+    check(eightOut.lines()[2]=="Graduation year: Incorrect. 2012.")
+    check(eightOut.lines()[7]=="Blood group: Correct. O+.")
+    check(eightProfile.append(eight)==eightProfile)
+    check(Notes("Education: B.Sc. Electronics\nAcademic degree: Bachelor of Science in Electronics.").localQuestions("What is my educational qualification?","ONE.",LocalModel.GEMMA)=="Education: B.Sc. Electronics")
+    val workDraft="1. What is my work language?\n2. Draft a reminder in my work language."
+    check(Drafting.scope(workDraft)=="General")
+    check(compound.resolveLanguages(workDraft).contains("English"))
+    val isolatedNotes=Notes("Current city: HiddenCity.\nPrimary language: HiddenLang.","Secret assistant rule")
+    val isolatedPrompt=Drafting.systemPrompt("Write a one-page brief.",Persona("ONE."),isolatedNotes,listOf(Lesson("q","hidden correction","hidden lesson","General")),"Answer directly.","",900,false,true,false)
+    check("HiddenCity" !in isolatedPrompt && "HiddenLang" !in isolatedPrompt && "Secret assistant" !in isolatedPrompt && "hidden lesson" !in isolatedPrompt) {isolatedPrompt}
+    check(isolatedNotes.recall("/memory","ONE.")!!.contains("HiddenCity"))
+    check(isolatedNotes.append("Write a one-page brief.")==isolatedNotes)
     val appRule="You are an AI assistant operating inside ARK ONE. Personal Intelligence, an application developed by ARKCON."
     val crowded=Notes("",appRule+"\n"+"Answer questions about the developer carefully.\n".repeat(100))
     check(appRule in crowded.rulesContext("Who developed ARK ONE?",140))

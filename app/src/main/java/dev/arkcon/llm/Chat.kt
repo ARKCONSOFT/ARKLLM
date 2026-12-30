@@ -196,23 +196,24 @@ class Chat:Activity() {
         dialog.setContentView(holder)
         dialog.setCanceledOnTouchOutside(true)
         navigation=dialog
+        var backCallback:android.window.OnBackInvokedCallback?=null
         dialog.setOnDismissListener {if(navigation===dialog) {
+            if(Build.VERSION.SDK_INT>=33) backCallback?.let {
+                runCatching {dialog.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it)}
+            }
             navigation=null;navigationPage=null;navigationRefresh=null
         }}
         var renderId=0
         var main:View?=null
+        val nav=MenuNav(initial)
         fun canSwitch()=busyReason(true)==null
         fun canConfigure()=busyReason(false)==null
         fun signature()=listOf(ark.status.value.phase,voice.active,pdf.busy,ark.selected,ark.performance).joinToString("|")
         var renderedSignature=signature()
-        fun destination(page:String)=when(page) {
-            "model"->MenuPage.MODELS;"app"->MenuPage.SETTINGS;"plugins"->MenuPage.TOOLS;"about"->MenuPage.ABOUT
-            else->MenuPage.MAIN
-        }
         fun toast(message:String)=Toast.makeText(this,message,Toast.LENGTH_LONG).show()
         fun renderPage(page:String) {
             val stamp=++renderId
-            navigationPage=destination(page)
+            navigationPage=nav.page
             renderedSignature=signature()
             val root=column().apply {
                 setBackgroundColor(palette.drawer)
@@ -220,7 +221,7 @@ class Chat:Activity() {
             }
             if(page=="menu") main=root
             val head=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
-            if(page!="menu") head.addView(iconButton("back","Back") {renderPage(if(page=="plugins") "app" else "menu")},dp(40),dp(48))
+            if(page!="menu") head.addView(iconButton("back","Back") {dialog.navigateBack()},dp(40),dp(48))
             head.addView(label("",21).apply {
                 text=when(page) {"menu"->wordmark();"model"->"Model Settings";"app"->"App Settings";"plugins"->"Plugins & Integrations";else->"About"}
                 setTypeface(null,Typeface.BOLD);gravity=Gravity.CENTER_VERTICAL
@@ -383,7 +384,7 @@ class Chat:Activity() {
                     }
                     list.addView(speaker,-1,-2)
                     divider()
-                    row("Plugins & Integrations","settings",close=false) {renderPage("plugins")}
+                    row("Plugins & Integrations","settings",close=false) {nav.open(MenuRoute.PLUGINS);renderPage(nav.current.key)}
                     row("Notifications","bell") {
                         runCatching {startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                             .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))}.onFailure {toast("Not available on this device")}
@@ -414,7 +415,7 @@ class Chat:Activity() {
                 "about" -> {
                     list.gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                     list.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
-                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.3.4" to 14,
+                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.4.0" to 14,
                         "Formerly ARK LLM." to 13,"Developed by ARKCON & ChatGPT" to 13)) {
                         list.addView(label("",size).apply {text=value;gravity=Gravity.CENTER;setPadding(0,dp(5),0,dp(5))},-1,-2)
                     }
@@ -430,9 +431,9 @@ class Chat:Activity() {
             }
             val footer=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
             if(page=="menu") {
-                footer.addView(iconButton("assistant","Model Settings") {renderPage("model")},dp(45),dp(48))
-                footer.addView(iconButton("settings","App Settings") {renderPage("app")},dp(45),dp(48))
-                footer.addView(iconButton("info","About") {renderPage("about")},dp(45),dp(48))
+                footer.addView(iconButton("assistant","Model Settings") {nav.open(MenuRoute.MODEL);renderPage(nav.current.key)},dp(45),dp(48))
+                footer.addView(iconButton("settings","App Settings") {nav.open(MenuRoute.APP);renderPage(nav.current.key)},dp(45),dp(48))
+                footer.addView(iconButton("info","About") {nav.open(MenuRoute.ABOUT);renderPage(nav.current.key)},dp(45),dp(48))
             }
             footer.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
             footer.addView(label("",14,muted).apply {
@@ -442,42 +443,34 @@ class Chat:Activity() {
             root.addView(cfd(),-1,dp(1))
             root.addView(footer,-1,dp(54))
             dialog.navigateBack={
-                when(page) {
-                    "menu"->dialog.dismiss()
-                    "plugins"->renderPage("app")
-                    else->renderPage("menu")
-                }
+                val parent=nav.back()
+                if(parent==null) dialog.dismiss() else renderPage(parent.key)
             }
             holder.removeAllViews()
             if(page=="menu") {main=root;holder.addView(root,-1,-1)}
             else {
                 main?.let {holder.addView(it,-1,-1)}
-                holder.addView(View(this).apply {setBackgroundColor(0x88000000.toInt());setOnClickListener {renderPage("menu")}},-1,-1)
+                holder.addView(View(this).apply {setBackgroundColor(0x88000000.toInt());setOnClickListener {dialog.navigateBack()}},-1,-1)
                 val width=(resources.displayMetrics.widthPixels*.8f*.8f).toInt()
                 holder.addView(root,FrameLayout.LayoutParams(width,-1,Gravity.RIGHT))
             }
         }
-        if(Build.VERSION.SDK_INT>=33) dialog.onBackInvokedDispatcher.registerOnBackInvokedCallback(
-            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT
-        ) {dialog.navigateBack()}
         navigationRefresh={
             val active=navigationPage
             if(navigation===dialog && active!=null && renderedSignature!=signature() && canPresentPdf()) {
-                renderPage(when(active) {
-                    MenuPage.MODELS->"model";MenuPage.SETTINGS->"app";MenuPage.TOOLS->"plugins";MenuPage.ABOUT->"about"
-                    else->"menu"
-                })
+                renderPage(nav.current.key)
             }
         }
         renderPage("menu")
-        when(initial) {
-            MenuPage.MODELS->renderPage("model")
-            MenuPage.SETTINGS->renderPage("app")
-            MenuPage.TOOLS->renderPage("plugins")
-            MenuPage.ABOUT->renderPage("about")
-            else->Unit
-        }
+        if(nav.current!=MenuRoute.MENU) renderPage(nav.current.key)
         dialog.showSecure()
+        // Register after show so this callback wins over Dialog's default dismiss-on-back.
+        if(Build.VERSION.SDK_INT>=33) {
+            val callback=android.window.OnBackInvokedCallback {dialog.navigateBack()}
+            backCallback=callback
+            dialog.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,callback)
+        }
         dialog.window?.apply {
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);setDimAmount(.62f)
