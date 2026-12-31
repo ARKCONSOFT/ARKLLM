@@ -827,7 +827,7 @@ class Chat:Activity() {
         super.onActivityResult(requestCode,resultCode,data)
         if(requestCode==PdfPlugin.SAVE_REQUEST) pdf.result(resultCode==RESULT_OK,data?.data)
     }
-    private fun replyText(turn:Turn):CharSequence = android.text.SpannableStringBuilder().append(styledName(turn.personality.orEmpty().ifBlank {person.name})).append("\n").append((turn.answer ?: "").ifEmpty {"…"})
+    private fun replyText(turn:Turn):CharSequence = android.text.SpannableStringBuilder().append(styledName(turn.personality.orEmpty().ifBlank {person.name})).append("\n").append(((turn.answer as String?) ?: "").ifEmpty {"…"})
     private fun messageSize()=listOf(15,17,20)[getSharedPreferences("appearance",MODE_PRIVATE).getInt("font",1).coerceIn(0,2)]
     private var bottomQueued=false
     private fun bottom() {

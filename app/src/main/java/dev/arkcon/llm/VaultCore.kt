@@ -83,20 +83,21 @@ fun trainingQuestions(book:Book):List<String> = book.chats.sortedBy {it.time}.fl
 }.sortedWith(compareBy<Pair<Long?,String>> {it.first!=null}.thenBy {it.first ?: 0L}).map {it.second}
 
 /** Gson can leave nulls in Kotlin non-null fields of previously stored books. */
-fun sanitizeTurn(turn:Turn?)=Turn(turn?.question.orEmpty(),turn?.answer.orEmpty(),turn?.personality)
+fun sanitizeTurn(turn:Turn?)=Turn((turn?.question as String?).orEmpty(),(turn?.answer as String?).orEmpty(),turn?.personality)
+@Suppress("SENSELESS_COMPARISON","USELESS_CAST")
 fun sanitizeBook(book:Book?):Book {
     val source=book ?: return Book()
-    val prefs=source.prefs ?: Options()
-    if(prefs.notes==null) prefs.notes=mutableListOf()
-    if(prefs.custom==null) prefs.custom=linkedMapOf()
-    val chats=(source.chats ?: mutableListOf()).mapNotNull {log->
-        if(log==null) return@mapNotNull null
-        val rows=(log.rows ?: emptyList()).map(::sanitizeTurn)
-        val stamps=log.stamps?.map {it ?: TurnStamp()}
-        ThreadLog(id=(log.id ?: "").ifBlank {UUID.randomUUID().toString()},title=log.title ?: "",
+    val prefs=(source.prefs as Options?) ?: Options()
+    if((prefs.notes as MutableList<String>?)==null) prefs.notes=mutableListOf()
+    if((prefs.custom as MutableMap<String,String>?)==null) prefs.custom=linkedMapOf()
+    val chats=((source.chats as MutableList<ThreadLog>?) ?: mutableListOf()).mapNotNull {log->
+        if((log as ThreadLog?)==null) return@mapNotNull null
+        val rows=((log.rows as List<Turn>?) ?: emptyList()).map(::sanitizeTurn)
+        val stamps=(log.stamps as List<TurnStamp>?)?.map {(it as TurnStamp?) ?: TurnStamp()}
+        ThreadLog(id=((log.id as String?) ?: "").ifBlank {UUID.randomUUID().toString()},title=(log.title as String?) ?: "",
             pin=log.pin,time=log.time,rows=rows,stamps=stamps)
     }.toMutableList()
-    return Book(prefs=prefs,chats=chats,current=source.current ?: "")
+    return Book(prefs=prefs,chats=chats,current=(source.current as String?) ?: "")
 }
 
 /** Cleanup/VACUUM is best-effort. A failure must never block opening retained history. */
