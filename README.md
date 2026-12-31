@@ -1,3 +1,7 @@
+# ARK ONE. 5.4.1 — Crash fix
+
+This update keeps package `dev.arkcon.llm`, the persistent signing identity, models, permissions and in-place upgrade data. Chat history stays readable if encrypted migration, Keystore access or post-upgrade cleanup cannot finish; original records are kept and the app remains open with a retry path. App Lock authentication errors, missing screen lock and cancel/back leave the activity running on the lock screen. About shows Version 5.4.1.
+
 # ARK ONE. 5.4.0 — Stable release
 
 This release consolidates the 5.3.0–5.3.8 stability work and keeps the same package, signing identity, storage schema, model pins and permissions. Upgrade in place over 5.3.8 and keep existing app data.

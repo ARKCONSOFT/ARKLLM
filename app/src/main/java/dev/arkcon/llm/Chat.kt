@@ -11,7 +11,9 @@ import kotlinx.coroutines.flow.*
 
 class Chat:Activity() {
     private val ark get()=application as Ark
-    private val ui=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+    private val ui=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate+CoroutineExceptionHandler {_,e->
+        android.util.Log.e("ArkStartup","Chat UI task failed",e)
+    })
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     internal var palette:ArkPalette=ArkPalette.forLight(false)
         private set
@@ -415,7 +417,7 @@ class Chat:Activity() {
                 "about" -> {
                     list.gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                     list.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
-                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.4.0" to 14,
+                    for((value,size) in listOf(wordmark() to 26,"Personal Intelligence" to 17,"Version 5.4.1" to 14,
                         "Formerly ARK LLM." to 13,"Developed by ARKCON & ChatGPT" to 13)) {
                         list.addView(label("",size).apply {text=value;gravity=Gravity.CENTER;setPadding(0,dp(5),0,dp(5))},-1,-2)
                     }
@@ -825,7 +827,7 @@ class Chat:Activity() {
         super.onActivityResult(requestCode,resultCode,data)
         if(requestCode==PdfPlugin.SAVE_REQUEST) pdf.result(resultCode==RESULT_OK,data?.data)
     }
-    private fun replyText(turn:Turn):CharSequence = android.text.SpannableStringBuilder().append(styledName(turn.personality.orEmpty().ifBlank {person.name})).append("\n").append(turn.answer.ifEmpty {"…"})
+    private fun replyText(turn:Turn):CharSequence = android.text.SpannableStringBuilder().append(styledName(turn.personality.orEmpty().ifBlank {person.name})).append("\n").append((turn.answer ?: "").ifEmpty {"…"})
     private fun messageSize()=listOf(15,17,20)[getSharedPreferences("appearance",MODE_PRIVATE).getInt("font",1).coerceIn(0,2)]
     private var bottomQueued=false
     private fun bottom() {
@@ -963,6 +965,7 @@ class Chat:Activity() {
         if(code==73 && canPresentPdf()) voice.permission(results.firstOrNull()==0)
     }
     private fun updateGateView() {
+        if(!uiReady || !::content.isInitialized || !::lockScreen.isInitialized) return
         val access=canPresentPdf()
         content.visibility=if(access) View.VISIBLE else View.INVISIBLE
         content.importantForAccessibility=if(access) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -999,6 +1002,7 @@ class Chat:Activity() {
     }
 
     private fun authenticate(purpose:AppLockGate.Purpose) {
+        if(!uiReady || isFinishing || isDestroyed) return
         val request=gate.begin(purpose) ?: return
         val methods=android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
             android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -1038,7 +1042,7 @@ class Chat:Activity() {
                         if(auth===signal) error(msg?.toString()?.ifBlank {"Authentication canceled"} ?: "Authentication canceled")
                     }
                 })
-        } catch(e:RuntimeException) {
+        } catch(e:Throwable) {
             signal.cancel()
             error("Unable to start authentication. Try again.")
         }
@@ -1046,10 +1050,17 @@ class Chat:Activity() {
 
     override fun onResume() {
         super.onResume()
+        if(!uiReady) return
         gate.resume()
         finishAuthentication()
         updateGateView()
-        if(gate.enabled && !gate.canAccess && gate.pending==null) authenticate(AppLockGate.Purpose.UNLOCK)
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        // Prompt after the activity is fully resumed so cancel/back cannot tear down Chat.
+        if(uiReady && gate.enabled && !gate.canAccess && gate.pending==null && !isFinishing && !isDestroyed)
+            authenticate(AppLockGate.Purpose.UNLOCK)
     }
 
     private fun dismissPrivateDialogs() {
@@ -1068,25 +1079,28 @@ class Chat:Activity() {
     override fun onPause() {
         if(isChangingConfigurations) pendingNavigation=navigationPage ?: pendingNavigation
         gate.pause()
-        if(gate.enabled || gate.pending!=null) {
+        if(uiReady && (gate.enabled || gate.pending!=null)) {
             updateGateView()
             dismissPrivateDialogs()
-            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
+            if(::input.isInitialized)
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
         }
         super.onPause()
     }
 
     override fun onStop() {
         gate.pause()
-        dismissPrivateDialogs()
-        if(gate.enabled) updateGateView()
+        if(uiReady) {
+            dismissPrivateDialogs()
+            if(gate.enabled) updateGateView()
+        }
         ark.leave()
         super.onStop()
     }
     override fun onDestroy() {
         uiReady=false
         gate.pending?.let {cancelAuthentication(it)}
-        pdf.destroy(isChangingConfigurations)
+        if(::pdf.isInitialized) pdf.destroy(isChangingConfigurations)
         ui.cancel();super.onDestroy()
     }
 }

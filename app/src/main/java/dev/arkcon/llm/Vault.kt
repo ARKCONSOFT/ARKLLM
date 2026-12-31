@@ -35,31 +35,53 @@ internal fun vaultOpenParams()=SQLiteDatabase.OpenParams.Builder()
  * Android Keystore alias remain unchanged, so current encrypted books open as-is. */
 class Vault(ctx:Context):SQLiteOpenHelper(ctx.applicationContext,"chat.db",null,2) {
     private val context=ctx.applicationContext
-    private fun key(create:Boolean):SecretKey {
-        val store=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey("ark-v2",null) as? SecretKey)?.let {return it}
-        // Never silently generate a different key for an existing encrypted book.
-        check(create && !store.containsAlias("ark-v2")) {
-            "Encrypted chat history key is unavailable. Existing data has been kept."
+    private fun payloadPresent(db:SQLiteDatabase?=null):Boolean {
+        val open=db ?: return runCatching {
+            val file=context.getDatabasePath("chat.db")
+            file.exists() && SQLiteDatabase.openDatabase(file.path,null,SQLiteDatabase.OPEN_READONLY).use {inspect->
+                inspect.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vault'",null).use {exists->
+                    exists.moveToFirst() && inspect.rawQuery("SELECT 1 FROM vault LIMIT 1",null).use {it.moveToFirst()}
+                }
+            }
+        }.getOrDefault(true)
+        return runCatching {
+            tableExists(open,"vault") && open.rawQuery("SELECT 1 FROM vault LIMIT 1",null).use {it.moveToFirst()}
+        }.getOrDefault(true)
+    }
+    private fun key(create:Boolean,db:SQLiteDatabase?=null):SecretKey {
+        try {
+            val store=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            (store.getKey("ark-v2",null) as? SecretKey)?.let {return it}
+            val aliasPresent=store.containsAlias("ark-v2")
+            // Never silently generate a different key for an existing encrypted book.
+            check(mayCreateHistoryKey(create,aliasPresent,payloadPresent(db))) {
+                "Encrypted chat history key is unavailable. Existing data has been kept."
+            }
+            return KeyGenerator.getInstance("AES","AndroidKeyStore").apply {
+                init(KeyGenParameterSpec.Builder("ark-v2",KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setKeySize(256).setBlockModes("GCM").setEncryptionPaddings("NoPadding")
+                    .setRandomizedEncryptionRequired(true).build())
+            }.generateKey()
+        } catch(e:Exception) {
+            throw IllegalStateException(e.message ?: "Encrypted chat history key is unavailable. Existing data has been kept.",e)
         }
-        return KeyGenerator.getInstance("AES","AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder("ark-v2",KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setKeySize(256).setBlockModes("GCM").setEncryptionPaddings("NoPadding")
-                .setRandomizedEncryptionRequired(true).build())
-        }.generateKey()
     }
     init {setOpenParams(vaultOpenParams());setWriteAheadLoggingEnabled(false)}
     override fun onConfigure(db:SQLiteDatabase) {
         super.onConfigure(db)
         if(db.isReadOnly) return
-        if(db.isWriteAheadLoggingEnabled) db.disableWriteAheadLogging()
         // Checkpoint/close any pre-existing WAL before touching plaintext.
         // A DELETE rollback journal protects atomic migration, then disappears at commit.
-        db.rawQuery("PRAGMA journal_mode",null).use {
-            check(it.moveToFirst() && it.getString(0).equals("delete",true)) {"Could not prepare chat database safely."}
+        runCatching {
+            if(db.isWriteAheadLoggingEnabled) db.disableWriteAheadLogging()
+            db.rawQuery("PRAGMA journal_mode=DELETE",null).use {it.moveToFirst()}
+            db.rawQuery("PRAGMA secure_delete=ON",null).use {it.moveToFirst()}
         }
-        db.rawQuery("PRAGMA secure_delete=ON",null).use {
-            check(it.moveToFirst() && it.getInt(0)==1) {"Could not enable secure deletion for chat history."}
+        val journal=runCatching {
+            db.rawQuery("PRAGMA journal_mode",null).use {if(it.moveToFirst()) it.getString(0) else null}
+        }.getOrNull()
+        if(journal!=null && !journal.equals("delete",true) && db.version<2) {
+            android.util.Log.w("ArkVault","Chat database journal is $journal; legacy history will stay readable if upgrade cannot finish.")
         }
     }
     override fun onCreate(db:SQLiteDatabase) {
@@ -77,11 +99,10 @@ class Vault(ctx:Context):SQLiteOpenHelper(ctx.applicationContext,"chat.db",null,
         val rows=db.rawQuery(legacySelect(columns),null).use {c->
             buildList {
                 while(c.moveToNext()) {
-                    // A damaged/invalid legacy row is a reason to roll back, not to erase it.
-                    check(!c.isNull(0) && !c.isNull(1) && !c.isNull(2) && !c.isNull(3) && !c.isNull(4) && !c.isNull(5)) {
-                        "Invalid legacy chat row. Migration stopped; original history has been kept."
-                    }
-                    add(LegacyTurn(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getLong(5)))
+                    // Keep every original row. Missing text becomes empty rather than aborting the upgrade.
+                    check(!c.isNull(0)) {"Invalid legacy chat row. Migration stopped; original history has been kept."}
+                    add(LegacyTurn(c.getLong(0),c.getString(1) ?: "legacy",c.getString(2).orEmpty(),
+                        c.getString(3).orEmpty(),c.getString(4).orEmpty(),if(c.isNull(5)) 0L else c.getLong(5)))
                 }
             }
         }
@@ -99,30 +120,29 @@ class Vault(ctx:Context):SQLiteOpenHelper(ctx.applicationContext,"chat.db",null,
     override fun onOpen(db:SQLiteDatabase) {
         super.onOpen(db)
         if(db.isReadOnly) return
-        // v2 installations from older releases may have residual free pages.
-        // Mark the cleanup transactionally, only after authenticating their data.
-        if(!tableExists(db,"vault_cleanup")) {
-            readBook(db)
-            db.beginTransaction()
-            try {
-                db.execSQL("CREATE TABLE IF NOT EXISTS vault_cleanup(id INTEGER PRIMARY KEY CHECK(id=1))")
-                db.execSQL("INSERT OR IGNORE INTO vault_cleanup(id) VALUES(1)")
-                db.setTransactionSuccessful()
-            } finally {db.endTransaction()}
-        }
-        val pending=db.rawQuery("SELECT 1 FROM vault_cleanup WHERE id=1",null).use {it.moveToFirst()}
-        if(pending) {
-            check(!db.inTransaction())
-            val before=readBook(db)
-            // Rebuild only after the verified migration committed. VACUUM is atomic;
-            // if interrupted or storage is full, the pending marker survives for retry.
-            try {
+        // Cleanup is best-effort. Encrypted history must remain openable if VACUUM,
+        // authentication, or free-space checks fail.
+        try {
+            if(!tableExists(db,"vault") || !tableExists(db,"vault_cleanup")) {
+                if(tableExists(db,"vault")) readBook(db)
+                db.beginTransaction()
+                try {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS vault_cleanup(id INTEGER PRIMARY KEY CHECK(id=1))")
+                    if(tableExists(db,"vault")) db.execSQL("INSERT OR IGNORE INTO vault_cleanup(id) VALUES(1)")
+                    db.setTransactionSuccessful()
+                } finally {db.endTransaction()}
+            }
+            if(!tableExists(db,"vault_cleanup")) return
+            val pending=db.rawQuery("SELECT 1 FROM vault_cleanup WHERE id=1",null).use {it.moveToFirst()}
+            if(pending && !db.inTransaction()) {
+                val before=readBook(db)
                 db.execSQL("VACUUM")
                 check(readBook(db)==before) {"Chat verification after cleanup failed."}
                 db.delete("vault_cleanup","id=1",null)
-            } catch(e:Exception) {
-                throw IllegalStateException("Encrypted history retained; secure cleanup pending. Free storage and retry.",e)
             }
+        } catch(e:Exception) {
+            if(cleanupFailureBlocksOpen()) throw e
+            android.util.Log.w("ArkVault","Encrypted history retained; secure cleanup pending.",e)
         }
     }
     private val codec by lazy { Gson() }
@@ -137,13 +157,40 @@ class Vault(ctx:Context):SQLiteOpenHelper(ctx.applicationContext,"chat.db",null,
             }
         }
         if(out.size()==0) return Book()
-        val data=VaultCipher.open(out.toByteArray(),key(false))
-        return checkNotNull(data.inputStream().reader(Charsets.UTF_8).use { codec.fromJson(it,Book::class.java) }) {"Invalid encrypted chat history."}
+        val data=VaultCipher.open(out.toByteArray(),key(false,db))
+        return sanitizeBook(data.inputStream().reader(Charsets.UTF_8).use { codec.fromJson(it,Book::class.java) })
     }
-    // Require a writable connection so pending secure cleanup cannot be bypassed by a read-only fallback.
-    fun read():Book=readBook(writableDatabase)
+    fun read():Book=try {
+        readBook(writableDatabase)
+    } catch(e:Exception) {
+        readLegacyFallback() ?: throw e
+    }
+    private fun readLegacyFallback():Book? {
+        val file=context.getDatabasePath("chat.db")
+        if(!file.exists()) return null
+        return runCatching {
+            SQLiteDatabase.openDatabase(file.path,null,SQLiteDatabase.OPEN_READONLY).use {db->
+                val turns=tableExists(db,"turns")
+                if(!legacyFallbackAllowed(db.version,turns)) return@use null
+                val columns=db.rawQuery("PRAGMA table_info(turns)",null).use {c->
+                    buildSet {while(c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name")))}
+                }
+                val rows=db.rawQuery(legacySelect(columns),null).use {c->
+                    buildList {
+                        while(c.moveToNext()) {
+                            if(c.isNull(0)) continue
+                            add(LegacyTurn(c.getLong(0),c.getString(1) ?: "legacy",c.getString(2).orEmpty(),
+                                c.getString(3).orEmpty(),c.getString(4).orEmpty(),if(c.isNull(5)) 0L else c.getLong(5)))
+                        }
+                    }
+                }
+                val selection=context.getSharedPreferences("voice",Context.MODE_PRIVATE).getString("thread",null)
+                migrateLegacy(rows,selection)
+            }
+        }.getOrNull()
+    }
     private fun writeBook(db:SQLiteDatabase,b:Book) {
-        val data=VaultCipher.seal(codec.toJson(b).toByteArray(Charsets.UTF_8),key(true))
+        val data=VaultCipher.seal(codec.toJson(sanitizeBook(b)).toByteArray(Charsets.UTF_8),key(true,db))
         db.delete("vault",null,null)
         var i=0
         while(i<data.size) {
@@ -154,8 +201,9 @@ class Vault(ctx:Context):SQLiteOpenHelper(ctx.applicationContext,"chat.db",null,
     }
     fun save(b:Book) {
         val db=writableDatabase
+        check(db.version>=2 && tableExists(db,"vault")) {"Chat history is still being upgraded. Existing chats have been kept."}
         db.beginTransaction()
-        try {writeBook(db,b);db.setTransactionSuccessful()} finally {db.endTransaction()}
+        try {writeBook(db,sanitizeBook(b));db.setTransactionSuccessful()} finally {db.endTransaction()}
     }
     companion object {
         // All activity and application history callers share one helper/lock.

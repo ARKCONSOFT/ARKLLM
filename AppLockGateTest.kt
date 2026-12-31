@@ -61,5 +61,10 @@ fun main() {
     val recreated=AppLockGate(true)
     recreated.resume()
     check(!recreated.canAccess && recreated.enabled)
+    val locked=AppLockGate(true)
+    locked.resume()
+    val prompt=locked.begin(AppLockGate.Purpose.UNLOCK)!!
+    check(locked.cancel(prompt) && !locked.canAccess && locked.enabled && locked.pending==null)
+    check(locked.begin(AppLockGate.Purpose.UNLOCK)!=null)
     println("App lock gate: enable/disable, cancellation, failed writes, relock, stale callbacks, credential return and expiry passed")
 }
