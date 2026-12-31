@@ -31,6 +31,15 @@ assert 'val notes=if(isolated) Notes() else Memory.read(prefs)' in ark
 assert 'val lessons=if(!isolated) Learning.read(this@Ark) else emptyList()' in ark
 assert 'if(stopped) {c.cancelProcess();throw CancellationException()}' in ark
 assert 'outcome=if(stopped) "Stopped"' in ark
+assert 'fun finish(' not in chat
+assert 'finishAffinity' not in chat
+assert 'catch(e:Throwable)' in chat.split('private fun authenticate',1)[1]
+assert 'override fun onPostResume()' in chat
+vault=(root/'java/dev/arkcon/llm/Vault.kt').read_text()
+assert 'cleanupFailureBlocksOpen()' in vault
+assert 'readLegacyFallback()' in vault
+assert 'mayCreateHistoryKey' in vault
+assert 'throw IllegalStateException("Encrypted history retained; secure cleanup pending.' not in vault
 styles={style.attrib['name'] for style in ET.parse(root/'res/values/styles.xml').getroot().findall('style')}
 assert {'ArkTheme','ArkLightTheme','ArkDialog','ArkLightDialog'} <= styles
 assert (root/'res/drawable/dialog_panel_light.xml').is_file()

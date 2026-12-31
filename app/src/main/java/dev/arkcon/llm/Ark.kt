@@ -11,14 +11,17 @@ const val SYSTEM="You are a helpful local assistant. Answer clearly in the user'
 // UTF-8 bytes conservatively budget text tokens, plus room for role markers.
 fun window(history:List<Turn>,q:String,instruction:String=SYSTEM,context:Int=2048,output:Int=512):List<Turn> {
     var left=context-output-96-instruction.toByteArray().size-q.toByteArray().size
-    return history.asReversed().asSequence().filter { it.answer.isNotBlank() }.takeWhile {
+    return history.asReversed().asSequence().filter { ((it.answer as String?) ?: "").isNotBlank() }.takeWhile {
         left-=it.question.toByteArray().size+it.answer.toByteArray().size+32
         left>=0
     }.toList().asReversed()
 }
 
 class Ark:Application() {
-    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate+CoroutineExceptionHandler {_,e->
+        android.util.Log.e("ArkStartup","Background task failed",e)
+        fail(e)
+    })
     val status=MutableStateFlow(State("Idle","Checking device…"))
     val turns=MutableStateFlow<List<Turn>>(emptyList())
     private val db by lazy { CompatibleHistory(this) }

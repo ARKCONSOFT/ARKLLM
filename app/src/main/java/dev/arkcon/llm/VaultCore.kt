@@ -81,3 +81,31 @@ fun saveTurn(book:Book,selected:String,turn:Turn,previous:Turn?,now:Long) {
 fun trainingQuestions(book:Book):List<String> = book.chats.sortedBy {it.time}.flatMap {log->
     log.rows.mapIndexed {index,turn->log.stamp(index).rowId to turn.question}
 }.sortedWith(compareBy<Pair<Long?,String>> {it.first!=null}.thenBy {it.first ?: 0L}).map {it.second}
+
+/** Gson can leave nulls in Kotlin non-null fields of previously stored books. */
+fun sanitizeTurn(turn:Turn?)=Turn((turn?.question as String?).orEmpty(),(turn?.answer as String?).orEmpty(),turn?.personality)
+@Suppress("SENSELESS_COMPARISON","USELESS_CAST")
+fun sanitizeBook(book:Book?):Book {
+    val source=book ?: return Book()
+    val prefs=(source.prefs as Options?) ?: Options()
+    if((prefs.notes as MutableList<String>?)==null) prefs.notes=mutableListOf()
+    if((prefs.custom as MutableMap<String,String>?)==null) prefs.custom=linkedMapOf()
+    val chats=((source.chats as MutableList<ThreadLog>?) ?: mutableListOf()).mapNotNull {log->
+        if((log as ThreadLog?)==null) return@mapNotNull null
+        val rows=((log.rows as List<Turn>?) ?: emptyList()).map(::sanitizeTurn)
+        val stamps=(log.stamps as List<TurnStamp>?)?.map {(it as TurnStamp?) ?: TurnStamp()}
+        ThreadLog(id=((log.id as String?) ?: "").ifBlank {UUID.randomUUID().toString()},title=(log.title as String?) ?: "",
+            pin=log.pin,time=log.time,rows=rows,stamps=stamps)
+    }.toMutableList()
+    return Book(prefs=prefs,chats=chats,current=(source.current as String?) ?: "")
+}
+
+/** Cleanup/VACUUM is best-effort. A failure must never block opening retained history. */
+fun cleanupFailureBlocksOpen()=false
+
+/** Missing or unusable Keystore material must keep ciphertext; never mint a replacement key. */
+fun mayCreateHistoryKey(createRequested:Boolean,aliasPresent:Boolean,encryptedPayloadPresent:Boolean)=
+    createRequested && !aliasPresent && !encryptedPayloadPresent
+
+/** v1 plaintext remains readable when encrypted upgrade cannot finish. */
+fun legacyFallbackAllowed(schemaVersion:Int,turnsTablePresent:Boolean)=schemaVersion<2 && turnsTablePresent

@@ -3,6 +3,15 @@
 -keep class dev.arkcon.llm.Chat { public <init>(); }
 -keep class dev.arkcon.llm.Transfer { public <init>(); }
 
+# Platform BiometricPrompt invokes AuthenticationCallback overrides from native UI.
+-keep class * extends android.hardware.biometrics.BiometricPrompt$AuthenticationCallback { *; }
+-keepclassmembers class * extends android.hardware.biometrics.BiometricPrompt$AuthenticationCallback {
+    public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt$AuthenticationResult);
+    public void onAuthenticationError(int, java.lang.CharSequence);
+    public void onAuthenticationFailed();
+    public void onAuthenticationHelp(int, java.lang.CharSequence);
+}
+
 # Stable Gson schema for pre-existing encrypted JSON books and saved lessons.
 # Do not rename or remove persisted fields, including nested generic element types.
 -keep class dev.arkcon.llm.Book { *; }
